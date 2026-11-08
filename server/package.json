@@ -1,0 +1,15 @@
+{
+  "name": "bookmark-gallery-helper",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Optional local server the Bookmark Gallery extension can hand work to (e.g. AI summaries).",
+  "type": "module",
+  "engines": { "node": ">=22.9" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env index.js",
+    "dev": "node --env-file-if-exists=.env --watch index.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.6.0"
+  }
+}

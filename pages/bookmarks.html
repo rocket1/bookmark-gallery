@@ -108,6 +108,19 @@
 
     <div class="charts-grid">
 
+      <!-- Only shown while the optional local helper server (server/) is running. -->
+      <div id="ai-card" class="chart-card chart-card-wide ai-card" hidden>
+        <div class="chart-head">
+          <h2>Your collection, described</h2>
+          <p class="chart-sub">Sends tag, category and site counts (no addresses or titles) to the helper running on this computer, which asks Claude for a short portrait.</p>
+        </div>
+        <p id="ai-result" class="ai-result" hidden></p>
+        <div class="ai-actions">
+          <button id="ai-run-btn" class="btn btn-secondary">Describe my bookmarks</button>
+          <span id="ai-status" class="chart-sub" aria-live="polite"></span>
+        </div>
+      </div>
+
       <div class="chart-card chart-card-wide">
         <div class="chart-head">
           <h2 id="timeline-title">Bookmarks added per year</h2>

@@ -29,13 +29,27 @@ or start "Check remaining" yourself.
 Everything is kept in the browser's own extension storage on your device:
 
 - previews read from your bookmarked pages (title, description, image address,
-  category, and recipe details for recipe pages);
+  category, the page's own topic tags, and recipe details for recipe pages);
+- the last description written by the optional local helper, if you used it;
 - image sizes, so the Images view can lay out quickly;
 - your view preferences;
 - a trash of bookmarks you removed through the extension, so they can be restored.
 
 This data is not synced or uploaded anywhere. Uninstalling the extension deletes it.
 "Refresh all previews" and "Empty trash" clear parts of it at any time.
+
+## Optional local helper
+
+The extension's source code includes an optional helper program (`server/`) that people who
+build from source can run on their own computer. It isn't part of the store versions. When
+you open Insights, the extension checks whether a helper is running at `127.0.0.1` (this
+computer only). If none is, nothing else happens.
+
+If one is running and you press **Describe my bookmarks**, the extension sends that helper
+counts of your bookmarks' tags, categories and sites. It doesn't send any addresses or titles.
+The helper you run then sends those counts to Anthropic's API, using your own API key, to write
+the description, so Anthropic's privacy terms apply to that request. The extension never sends
+anything to the helper unless you press the button, and the developer receives nothing.
 
 ## What the extension changes
 
@@ -48,7 +62,8 @@ its trash. Every change is recorded so it can be undone.
 Nothing. The developer receives no data of any kind. No data is sold, shared with
 third parties, or used for advertising, profiling or any purpose other than the
 features described above. The only network requests are the ones described in
-"What the extension reads", and they go to the websites you bookmarked.
+"What the extension reads", and they go to the websites you bookmarked, plus the
+local-only helper check described above.
 
 ## Permissions
 

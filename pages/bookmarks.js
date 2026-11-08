@@ -53,6 +53,11 @@ const IMAGE_GAP_PX = 14;                      // must match .images-masonry / .i
 const IMAGE_CAPTION_PX = 32;                  // must match .image-card-caption height
 const SHIMMER_MS = 1300;        // must match the shimmer animation duration in the CSS
 const CLEANUP_PAGE_SIZE = 100; // Clean up lists render this many at a time ("Show more" adds another page)
+// Optional local helper server (server/ in the repo, not shipped). Probed when
+// Insights opens; its features stay hidden unless it answers. Port must match server/index.js.
+const HELPER_URL = "http://127.0.0.1:41777";
+const HELPER_PROBE_MS = 15000;                       // re-probe at most this often
+const HELPER_RESULT_KEY = "bmgallery::helper::describe"; // last "describe my collection" answer
 
 // Query params that only track where a click came from — ignored when
 // deciding whether two bookmarks point at the same page.
@@ -345,6 +350,7 @@ async function loadStorage() {
   if (staleKeys.length) browser.storage.local.remove(staleKeys).catch(() => {});
   trash = Array.isArray(stored[TRASH_KEY]) ? stored[TRASH_KEY] : [];
   folderRemap = stored[FOLDER_REMAP_KEY] || {};
+  helperResult = stored[HELPER_RESULT_KEY] || null;
 
   await migrateLocalStorageCache();
 }
@@ -755,6 +761,7 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
       ogImage: resolveUrl(meta("og:image"), bookmark.url),
       ogSiteName: meta("og:site_name") || "",
       category,
+      tags: extractTags(doc, jsonLd),
       ...runViewExtractors({ doc, url: bookmark.url, jsonLd, meta }),
       fetchedAt: Date.now(),
     };
@@ -762,6 +769,36 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
     clearTimeout(timeoutId);
     if (cancelSignal) cancelSignal.removeEventListener("abort", onCancel);
   }
+}
+
+// The page's own topic tags: <meta name="keywords">, news_keywords,
+// article:tag (one meta per tag) and JSON-LD `keywords`. Lower-cased and
+// de-duplicated; capped so keyword-stuffed pages don't bloat the cache.
+const MAX_TAGS_PER_PAGE = 20;
+function extractTags(doc, jsonLd) {
+  const raw = [];
+  doc.querySelectorAll('meta[name="keywords" i], meta[name="news_keywords" i]').forEach((el) => {
+    raw.push(...(el.getAttribute("content") || "").split(","));
+  });
+  doc.querySelectorAll('meta[property="article:tag"], meta[name="article:tag"]').forEach((el) => {
+    raw.push(el.getAttribute("content") || "");
+  });
+  const fromJsonLd = (item) => {
+    if (!item || typeof item !== "object") return;
+    const k = item.keywords;
+    if (typeof k === "string") raw.push(...k.split(","));
+    else if (Array.isArray(k)) raw.push(...k.filter((t) => typeof t === "string"));
+    if (Array.isArray(item["@graph"])) item["@graph"].forEach(fromJsonLd);
+  };
+  jsonLd.forEach(fromJsonLd);
+
+  const tags = new Set();
+  for (const t of raw) {
+    const tag = t.replace(/\s+/g, " ").trim().toLowerCase();
+    if (tag.length >= 2 && tag.length <= 40) tags.add(tag);
+    if (tags.size >= MAX_TAGS_PER_PAGE) break;
+  }
+  return [...tags];
 }
 
 function redditRecord(bookmark, data) {
@@ -3614,6 +3651,7 @@ function switchTab(tab) {
     renderVisibleRows();
   } else if (tab === "insights") {
     renderInsights();
+    detectLocalHelper();
   } else if (tab === "images") {
     renderImagesTab();
   } else if (tab === "cleanup") {
@@ -3623,6 +3661,141 @@ function switchTab(tab) {
   }
   pumpQueue();
 }
+
+/* ============================================================
+   Local helper server (optional — see server/README.md)
+   ============================================================ */
+
+let helperInfo = null;     // /v1/health answer while the helper is reachable, else null
+let helperCheckedAt = 0;
+let helperBusy = false;
+let helperError = "";
+let helperResult = null;   // { text, model, at, tagCount, bookmarkCount } (persisted)
+
+const aiCard = document.getElementById("ai-card");
+const aiRunBtn = document.getElementById("ai-run-btn");
+const aiStatus = document.getElementById("ai-status");
+const aiResult = document.getElementById("ai-result");
+
+function helperHasTask(name) {
+  return Boolean(helperInfo && Array.isArray(helperInfo.tasks) && helperInfo.tasks.includes(name));
+}
+
+async function detectLocalHelper({ force = false } = {}) {
+  if (!force && Date.now() - helperCheckedAt < HELPER_PROBE_MS) return;
+  helperCheckedAt = Date.now();
+  try {
+    const res = await fetch(HELPER_URL + "/v1/health", {
+      signal: AbortSignal.timeout(1500),
+      credentials: "omit",
+      cache: "no-store",
+    });
+    const info = res.ok ? await res.json() : null;
+    helperInfo = info && info.app === "bookmark-gallery-helper" ? info : null;
+  } catch (e) {
+    helperInfo = null; // not running — that's the normal case
+  }
+  renderHelperCard();
+}
+
+// Aggregate counts only — no URLs or titles leave the browser.
+function collectTagSummary() {
+  const tagCounts = new Map();
+  const categoryCounts = new Map();
+  const domainCounts = new Map();
+  let checkedCount = 0;
+  let taggedCount = 0;
+  const bump = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+
+  for (const b of allBookmarks) {
+    let record = readCache(b.url);
+    if (record && record.status === "loading" && record.previous) record = record.previous;
+    if (record && record.status === "ok") {
+      checkedCount += 1;
+      if (record.tags && record.tags.length) {
+        taggedCount += 1;
+        record.tags.forEach((t) => bump(tagCounts, t));
+      }
+    }
+    bump(categoryCounts, getCategoryForBookmark(b));
+    const host = hostnameOf(b.url).replace(/^www\./, "");
+    if (host) bump(domainCounts, host);
+  }
+
+  const top = (map, n) => [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, n);
+  return {
+    bookmarkCount: allBookmarks.length,
+    checkedCount,
+    taggedCount,
+    tags: top(tagCounts, 300),
+    categories: top(categoryCounts, 40),
+    domains: top(domainCounts, 60),
+  };
+}
+
+async function describeCollection() {
+  if (helperBusy) return;
+  const summary = collectTagSummary();
+  helperBusy = true;
+  helperError = "";
+  renderHelperCard();
+  try {
+    const res = await fetch(HELPER_URL + "/v1/tasks/describe-collection", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(summary),
+      credentials: "omit",
+      signal: AbortSignal.timeout(180000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
+    helperResult = {
+      text: String(data.text || ""),
+      model: String(data.model || ""),
+      at: Date.now(),
+      tagCount: summary.tags.length,
+      bookmarkCount: summary.taggedCount,
+    };
+    browser.storage.local.set({ [HELPER_RESULT_KEY]: helperResult }).catch(() => {});
+  } catch (e) {
+    const message = String(e && e.message ? e.message : e);
+    if (NETWORK_ERROR.test(message)) {
+      helperError = "Couldn't reach the helper. Is it still running?";
+      helperInfo = null;
+    } else if (e && e.name === "TimeoutError") {
+      helperError = "The helper took too long to answer.";
+    } else {
+      helperError = message;
+    }
+  } finally {
+    helperBusy = false;
+    renderHelperCard();
+  }
+}
+
+function renderHelperCard() {
+  aiCard.hidden = !helperHasTask("describe-collection");
+  if (aiCard.hidden) return;
+  aiRunBtn.disabled = helperBusy;
+  aiRunBtn.textContent = helperBusy ? "Thinking…" : helperResult ? "Describe again" : "Describe my bookmarks";
+  aiResult.hidden = !helperResult;
+  if (helperResult) aiResult.textContent = helperResult.text; // model output: text only, never HTML
+
+  aiStatus.classList.toggle("ai-status-error", Boolean(helperError));
+  if (helperError) {
+    aiStatus.textContent = helperError;
+  } else if (helperBusy) {
+    aiStatus.textContent = "Asking your local helper…";
+  } else if (helperResult) {
+    const when = new Date(helperResult.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    aiStatus.textContent = `${when} · ${helperResult.tagCount.toLocaleString()} tags from ${helperResult.bookmarkCount.toLocaleString()} bookmarks`
+      + (helperResult.model ? ` · ${helperResult.model}` : "");
+  } else {
+    aiStatus.textContent = "";
+  }
+}
+
+aiRunBtn.addEventListener("click", describeCollection);
 
 /* ============================================================
    Wiring

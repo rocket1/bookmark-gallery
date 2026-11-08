@@ -29,7 +29,9 @@ links, restorable trash).
 - `pages/views/` — view plugins (`recipes.js` + `recipes.css`), loaded by `<script>` tags
   after `bookmarks.js`; `views/README.md` documents the plugin API.
 - `package.json` — `npm start` (web-ext against the real `default-release` profile), plus
-  `build`, `build:chrome`, `chrome` (watch), `package`.
+  `build`, `build:chrome`, `chrome` (watch), `package`, `helper`.
+- `server/` — optional local helper (Node 22.9+, own `package.json`, `@anthropic-ai/sdk`); never
+  shipped (not in `SOURCES`). See `server/README.md` and "Local helper" below.
 
 ## Running it
 
@@ -202,6 +204,19 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   tall windows). Card images start via `imageObserver` ~1200px ahead (not `loading="lazy"`,
   which pops in late in Firefox) and appear after `img.decode()`. The detail sheet is an
   in-panel overlay (Esc / backdrop closes).
+- **Tags**: `extractTags()` stores a page's own topic tags as `record.tags` (meta keywords /
+  news_keywords, `article:tag`, JSON-LD `keywords`; lower-cased, ≤ `MAX_TAGS_PER_PAGE`). Records
+  cached before this have none until refreshed.
+- **Local helper** (`server/`, optional): `detectLocalHelper()` probes `HELPER_URL/v1/health` when
+  Insights opens (throttled by `HELPER_PROBE_MS`); features are gated on its `tasks` list
+  (`helperHasTask`) and stay hidden when it's not running. "Your collection, described"
+  (`#ai-card`) POSTs `collectTagSummary()` (aggregate tag/category/domain counts only, never
+  URLs or titles) to `/v1/tasks/describe-collection` **only on button press**, never automatically.
+  The result is saved under `bmgallery::helper::describe` and rendered with `textContent`. Server:
+  `lib/app.js` is a tiny `use(ctx, next)` middleware chain + `task(name, fn)` router;
+  `middleware/security.js` must stay first in the chain after the logger (Host + extension-Origin checks, since it spends the
+  user's API credits); `middleware/claude.js` puts `ctx.ai.ask()` on the context. Keep
+  `docs/PRIVACY.md` in step if a task sends anything new.
 - **Live sync**: `browser.bookmarks.on*` events trigger a debounced reload that keeps the
   list's scroll position.
 

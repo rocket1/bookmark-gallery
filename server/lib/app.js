@@ -1,0 +1,93 @@
+// A tiny middleware app on node:http — no framework.
+//
+//   app.use(async (ctx, next) => { …; await next(); … })   runs on every request, in order
+//   app.task("name", async (input, ctx) => result)          POST /v1/tasks/name → JSON result
+//
+// After the middleware chain, the built-in router answers:
+//   GET  /v1/health        { app, version, tasks: [names] }  (the extension's detection probe)
+//   POST /v1/tasks/<name>  runs that task with the parsed JSON body
+import http from "node:http";
+
+export const APP_ID = "bookmark-gallery-helper";
+
+// Throw one of these from middleware or a task to answer with that status;
+// its message is shown to the user, so keep it human-readable.
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function createApp({ version = "0.0.0" } = {}) {
+  const stack = [];
+  const tasks = new Map();
+
+  const app = {
+    tasks,
+    use(fn) {
+      stack.push(fn);
+      return app;
+    },
+    task(name, handler) {
+      tasks.set(name, handler);
+      return app;
+    },
+    listen(port, host) {
+      const server = http.createServer((req, res) => handle(req, res));
+      return new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, host, () => resolve(server));
+      });
+    },
+  };
+
+  async function route(ctx) {
+    const { method, path } = ctx;
+    if (method === "GET" && path === "/v1/health") {
+      return ctx.send(200, { app: APP_ID, version, tasks: [...tasks.keys()] });
+    }
+    const match = path.match(/^\/v1\/tasks\/([\w-]+)$/);
+    if (match) {
+      if (method !== "POST") throw new HttpError(405, "Use POST to run a task.");
+      const task = tasks.get(match[1]);
+      if (!task) throw new HttpError(404, `No task named "${match[1]}".`);
+      const result = await task(ctx.body, ctx);
+      return ctx.send(200, result ?? {});
+    }
+    throw new HttpError(404, "Not found.");
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, "http://localhost");
+    const ctx = {
+      req,
+      res,
+      app,
+      method: req.method,
+      path: url.pathname,
+      query: url.searchParams,
+      body: undefined,
+      state: {}, // free-form, for middleware to share things with later middleware/tasks
+      status: 0,
+      send(status, payload) {
+        if (res.headersSent) return;
+        ctx.status = status;
+        const body = payload === undefined ? "" : JSON.stringify(payload);
+        res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(body);
+      },
+    };
+
+    const run = (i) => (i < stack.length ? stack[i](ctx, () => run(i + 1)) : route(ctx));
+    try {
+      await run(0);
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (!(err instanceof HttpError)) console.error(err);
+      ctx.send(status, { error: { message: status >= 500 && !(err instanceof HttpError) ? "Internal error — see the helper's console." : err.message } });
+    }
+  }
+
+  return app;
+}
