@@ -11,6 +11,7 @@ import { jsonBody } from "./middleware/json-body.js";
 import { logger } from "./middleware/logger.js";
 import { claude } from "./middleware/claude.js";
 import { describeCollection } from "./tasks/describe-collection.js";
+import { describeSite } from "./tasks/describe-site.js";
 
 // Must match HELPER_URL in pages/bookmarks.js.
 const PORT = Number(process.env.BG_HELPER_PORT) || 41777;
@@ -23,7 +24,8 @@ const app = createApp({ version })
   .use(localOnly({ port: PORT, allowedOrigins }))
   .use(jsonBody())
   .use(claude({ model: process.env.BG_MODEL || "claude-opus-5-5" }))
-  .task("describe-collection", describeCollection);
+  .task("describe-collection", describeCollection)
+  .task("describe-site", describeSite);
 
 await app.listen(PORT, HOST);
 console.log(`Bookmark Gallery helper listening on http://${HOST}:${PORT}`);

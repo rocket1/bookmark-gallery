@@ -58,6 +58,7 @@ const CLEANUP_PAGE_SIZE = 100; // Clean up lists render this many at a time ("Sh
 const HELPER_URL = "http://127.0.0.1:41777";
 const HELPER_PROBE_MS = 15000;                       // re-probe at most this often
 const HELPER_RESULT_KEY = "bmgallery::helper::describe"; // last "describe my collection" answer
+const SITE_DESC_PREFIX = "bmgallery::aisite::";          // url -> AI description of that site
 
 // Query params that only track where a click came from — ignored when
 // deciding whether two bookmarks point at the same page.
@@ -107,6 +108,7 @@ let displayList = [];         // what the virtual scroller renders: bookmark row
 let ogCache = new Map();      // in-memory mirror of browser.storage.local, url -> record
 let imageDims = new Map();    // image url -> { w, h, at } or { failed: true, at }
 let domainIcons = new Map();  // hostname -> icon URL a fetched page of that site declared
+let siteDescriptions = new Map(); // url -> { text, model, at, source } from the local helper (persisted)
 
 let viewMode = "list";        // "list" | "domain" | "folders"
 let expandedDomains = new Set();
@@ -341,6 +343,7 @@ async function loadStorage() {
       ogCache.set(key.slice(CACHE_PREFIX.length), value);
     }
     else if (key.startsWith(IMAGE_DIM_PREFIX)) imageDims.set(key.slice(IMAGE_DIM_PREFIX.length), value);
+    else if (key.startsWith(SITE_DESC_PREFIX)) siteDescriptions.set(key.slice(SITE_DESC_PREFIX.length), value);
   }
 
   const prefs = stored[PREFS_KEY] || {};
@@ -688,6 +691,7 @@ function startFetch(item) {
       scheduleInsightsRender();
       onImageBookmarkFetched(bookmark);
       onViewBookmarkFetched(bookmark);
+      if (cardBookmark && cardBookmark.url === bookmark.url) renderBookmarkCard();
       scheduleCleanupRender({ onlyBroken: true });
       pumpQueue();
     });
@@ -1210,9 +1214,22 @@ function buildRowElement(bookmark, index) {
 
   const titleEl = document.createElement("p");
   titleEl.className = "row-title";
-  titleEl.textContent =
+  const titleText = document.createElement("span");
+  titleText.className = "row-title-text";
+  titleText.textContent =
     record && record.status === "ok" && record.ogTitle ? record.ogTitle : bookmark.title;
-  if (status === "loading" || status === "pending") titleEl.classList.add("skeleton");
+  if (status === "loading" || status === "pending") titleText.classList.add("skeleton");
+  // The row opens the site; "info" opens the details card instead.
+  const infoBtn = document.createElement("button");
+  infoBtn.className = "row-info";
+  infoBtn.textContent = "info";
+  infoBtn.setAttribute("aria-haspopup", "dialog");
+  infoBtn.setAttribute("aria-label", `Details for ${titleText.textContent}`);
+  infoBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openBookmarkCard(bookmark, infoBtn);
+  });
+  titleEl.append(titleText, infoBtn);
 
   const metaEl = document.createElement("p");
   metaEl.className = "row-meta";
@@ -3807,6 +3824,7 @@ async function detectLocalHelper({ force = false } = {}) {
     helperInfo = null; // not running — that's the normal case
   }
   renderHelperCard();
+  if (cardBookmark) renderCardAi();
 }
 
 // Aggregate counts only — no URLs or titles leave the browser. Categories
@@ -3902,6 +3920,199 @@ function renderHelperCard() {
 }
 
 aiRunBtn.addEventListener("click", describeCollection);
+
+/* ============================================================
+   Bookmark details card (click a row in the Bookmarks list)
+   ============================================================ */
+
+let cardBookmark = null;     // bookmark shown in the card, null while closed
+let cardReturnFocus = null;  // the row's "info" button, to give focus back to on close
+const siteDescribeBusy = new Set();     // urls with a describe-site request in flight
+const siteDescribeErrors = new Map();   // url -> last error message
+
+const bmCardOverlay = document.getElementById("bm-card-overlay");
+const bmCardClose = document.getElementById("bm-card-close");
+const bmCardHero = document.getElementById("bm-card-hero");
+const bmCardSite = document.getElementById("bm-card-site");
+const bmCardTitle = document.getElementById("bm-card-title");
+const bmCardDesc = document.getElementById("bm-card-desc");
+const bmCardFacts = document.getElementById("bm-card-facts");
+const bmCardOpen = document.getElementById("bm-card-open");
+const bmCardAiBtn = document.getElementById("bm-card-ai-btn");
+const bmCardAiStatus = document.getElementById("bm-card-ai-status");
+const bmCardAi = document.getElementById("bm-card-ai");
+const bmCardAiText = document.getElementById("bm-card-ai-text");
+
+function openBookmarkCard(bookmark, fromEl) {
+  cardBookmark = bookmark;
+  cardReturnFocus = fromEl || null;
+  renderBookmarkCard();
+  bmCardOverlay.hidden = false;
+  bmCardClose.focus();
+  detectLocalHelper(); // shows "Describe with AI" if the helper (newly) runs
+}
+
+function closeBookmarkCard() {
+  if (!cardBookmark) return;
+  const url = cardBookmark.url;
+  cardBookmark = null;
+  bmCardOverlay.hidden = true;
+  // The row may have been rebuilt meanwhile; find its current "info" button.
+  const target = cardReturnFocus && cardReturnFocus.isConnected
+    ? cardReturnFocus
+    : visibleRowsEl.querySelector(`.row[data-url="${cssEscape(url)}"] .row-info`);
+  if (target) target.focus();
+}
+
+function settledRecord(url) {
+  const record = readCache(url);
+  return record && record.status === "loading" && record.previous ? record.previous : record;
+}
+
+function renderBookmarkCard() {
+  const bookmark = cardBookmark;
+  if (!bookmark) return;
+  const record = settledRecord(bookmark.url);
+  const ok = record && record.status === "ok";
+  const hostname = hostnameOf(bookmark.url).replace(/^www\./, "");
+
+  const imageUrl = ok && record.ogImage ? record.ogImage : isDirectImageUrl(bookmark.url) ? bookmark.url : "";
+  if (bmCardHero.dataset.src !== imageUrl) { // don't reload the image on every re-render
+    bmCardHero.dataset.src = imageUrl;
+    bmCardHero.replaceChildren();
+    bmCardHero.hidden = !imageUrl;
+    if (imageUrl) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      img.onerror = () => { bmCardHero.hidden = true; };
+      img.src = imageUrl;
+      bmCardHero.appendChild(img);
+    }
+  }
+
+  bmCardSite.textContent = [ok && record.ogSiteName, hostname].filter(Boolean).join(" · ") || "Bookmarklet / internal link";
+  bmCardTitle.textContent = (ok && record.ogTitle) || bookmark.title;
+
+  let desc = "";
+  if (ok) desc = record.ogDescription || "";
+  else if (record && record.status === "error") desc = "Preview unavailable: " + (record.error || "couldn't load this page.");
+  else if (record && record.status === "skipped") desc = record.error || "";
+  else if (isFetchableUrl(bookmark.url)) desc = "Loading the preview…";
+  bmCardDesc.textContent = desc;
+  bmCardDesc.hidden = !desc;
+
+  const facts = [
+    ["Address", bookmark.url],
+    ["Folder", bookmark.folderPath || "—"],
+    ["Added", bookmark.dateAdded ? new Date(bookmark.dateAdded).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—"],
+    ["Category", getCategoryForBookmark(bookmark)],
+    ["Status", statusLabelFor(bookmark)],
+  ];
+  bmCardFacts.replaceChildren(...facts.flatMap(([label, value]) => {
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    if (label === "Address") dd.className = "bm-card-url";
+    return [dt, dd];
+  }));
+
+  renderCardAi();
+}
+
+function renderCardAi() {
+  const bookmark = cardBookmark;
+  if (!bookmark) return;
+  const url = bookmark.url;
+  const result = siteDescriptions.get(url);
+  const busy = siteDescribeBusy.has(url);
+  const error = siteDescribeErrors.get(url) || "";
+
+  bmCardAiBtn.hidden = !(helperHasTask("describe-site") && isFetchableUrl(url));
+  bmCardAiBtn.disabled = busy;
+  bmCardAiBtn.textContent = busy ? "Thinking…" : result ? "Describe again" : "Describe with AI";
+
+  bmCardAi.hidden = !result;
+  if (result) bmCardAiText.textContent = result.text; // model output: text only, never HTML
+
+  bmCardAiStatus.classList.toggle("ai-status-error", Boolean(error));
+  if (error) {
+    bmCardAiStatus.textContent = error;
+  } else if (busy) {
+    bmCardAiStatus.textContent = "Reading the site…";
+  } else if (result) {
+    const when = new Date(result.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const basis = result.source === "page" ? "from the page" : "from saved details only (couldn't read the page)";
+    bmCardAiStatus.textContent = [when, basis, result.model].filter(Boolean).join(" · ");
+  } else {
+    bmCardAiStatus.textContent = "";
+  }
+}
+
+async function describeSite(bookmark) {
+  const url = bookmark.url;
+  if (siteDescribeBusy.has(url)) return;
+  const record = settledRecord(url);
+  const ok = record && record.status === "ok";
+  siteDescribeBusy.add(url);
+  siteDescribeErrors.delete(url);
+  renderCardAi();
+  try {
+    const res = await fetch(HELPER_URL + "/v1/tasks/describe-site", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url,
+        title: (ok && record.ogTitle) || bookmark.title,
+        description: ok ? record.ogDescription || "" : "",
+        siteName: ok ? record.ogSiteName || "" : "",
+        category: getCategoryForBookmark(bookmark),
+      }),
+      credentials: "omit",
+      signal: AbortSignal.timeout(180000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
+    const result = { text: String(data.text || ""), model: String(data.model || ""), source: data.source === "page" ? "page" : "metadata", at: Date.now() };
+    siteDescriptions.set(url, result);
+    browser.storage.local.set({ [SITE_DESC_PREFIX + url]: result }).catch(() => {});
+  } catch (e) {
+    const message = String(e && e.message ? e.message : e);
+    if (NETWORK_ERROR.test(message)) {
+      siteDescribeErrors.set(url, "Couldn't reach the helper. Is it still running?");
+      helperInfo = null;
+    } else if (e && e.name === "TimeoutError") {
+      siteDescribeErrors.set(url, "The helper took too long to answer.");
+    } else {
+      siteDescribeErrors.set(url, message);
+    }
+  } finally {
+    siteDescribeBusy.delete(url);
+    if (cardBookmark && cardBookmark.url === url) renderCardAi();
+  }
+}
+
+bmCardClose.addEventListener("click", closeBookmarkCard);
+bmCardOverlay.addEventListener("click", (e) => { if (e.target === bmCardOverlay) closeBookmarkCard(); });
+bmCardOpen.addEventListener("click", () => {
+  if (!cardBookmark) return;
+  browser.tabs.create({ url: cardBookmark.url }).catch((e) => console.warn("Bookmark Gallery: couldn't open", e));
+});
+bmCardAiBtn.addEventListener("click", () => { if (cardBookmark) describeSite(cardBookmark); });
+bmCardOverlay.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.stopPropagation();
+    closeBookmarkCard();
+  } else if (e.key === "Tab") {
+    // Keep focus inside the dialog.
+    const focusable = [...bmCardOverlay.querySelectorAll("button, a[href]")].filter((el) => !el.hidden && !el.disabled);
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
 
 /* ============================================================
    Wiring

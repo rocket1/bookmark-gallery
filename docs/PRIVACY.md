@@ -53,6 +53,11 @@ The helper you run then sends those counts to Anthropic's API, using your own AP
 the description, so Anthropic's privacy terms apply to that request. The extension never sends
 anything to the helper unless you press the button, and the developer receives nothing.
 
+In a bookmark's details card, **Describe with AI** sends that one bookmark's address, title,
+description and category to the helper. The helper then reads that page itself (an anonymous
+request, like the extension's own preview check) and sends the details and the page's text to
+Anthropic's API to write a short description. Nothing is sent until you press the button.
+
 ## What the extension changes
 
 It only changes your bookmarks when you ask it to: removing duplicates or broken

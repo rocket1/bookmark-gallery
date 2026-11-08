@@ -213,7 +213,14 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `lib/app.js` is a tiny `use(ctx, next)` middleware chain + `task(name, fn)` router;
   `middleware/security.js` must stay first in the chain after the logger (Host + extension-Origin checks, since it spends the
   user's API credits); `middleware/claude.js` puts `ctx.ai.ask()` on the context. Keep
-  `docs/PRIVACY.md` in step if a task sends anything new.
+  `docs/PRIVACY.md` in step if a task sends anything new. `describe-site` (bookmark card) sends one
+  bookmark's url/title/description/category; the server reads the page (`lib/read-page.js`, honest
+  UA, 2 MB/10 s caps, bot checks → metadata only) and returns `{ text, model, source }`. Saved per
+  url under `bmgallery::aisite::<url>` (`siteDescriptions`).
+- **Bookmark card** (`#bm-card-overlay`, `openBookmarkCard`): a list row's click still opens the
+  site; the small "info" button after its title (`.row-info`, shown on row hover/focus) opens a details
+  dialog (image, description, folder, dates, category, status, AI description). A fetch completing
+  for the shown bookmark re-renders the card.
 - **Site icons** ("By domain" headers via `domainIconEl`, and list-row thumbnails with no preview image, via `attachSiteIcon`; `resolveSiteIcon` resolves each host once): the page's declared icon
   (`record.icon` via `pageIcon()`, collected per host in `domainIcons`), else
   `https://<host>/favicon.ico`, else a letter placeholder. Never a third-party favicon service

@@ -1,9 +1,13 @@
 # Bookmark Gallery helper
 
 An optional local Node server. When it's running, the extension detects it and turns on features
-that need it. Right now that's **Insights › "Your collection, described"**: a button that sends
-aggregate tag, category and site counts (no URLs or titles) to the helper. The helper asks Claude
-for a short paragraph about the collection. Nothing runs until you press the button.
+that need it. Nothing runs until you press a button.
+
+- **Insights › "Your collection, described"** (`describe-collection`): sends aggregate category and
+  site counts (no URLs or titles). Claude writes a short paragraph about the collection.
+- **Bookmark card › "Describe with AI"** (`describe-site`): sends one bookmark's address, title,
+  description and category. The helper reads the page itself (`lib/read-page.js`) and Claude
+  describes it. If the page can't be read, the description uses the saved details alone.
 
 The extension works the same without it. The helper isn't part of the store builds.
 
