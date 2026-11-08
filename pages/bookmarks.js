@@ -347,6 +347,7 @@ async function loadStorage() {
   expandedDomains = new Set(prefs.expandedDomains || []);
   if (prefs.expandedFolders) expandedFolders = new Set(prefs.expandedFolders);
   sortMode = prefs.sortMode || "default";
+  applyTheme(prefs.theme || "midnight");
   if (staleKeys.length) browser.storage.local.remove(staleKeys).catch(() => {});
   trash = Array.isArray(stored[TRASH_KEY]) ? stored[TRASH_KEY] : [];
   folderRemap = stored[FOLDER_REMAP_KEY] || {};
@@ -400,7 +401,7 @@ function clearAllCache() {
 
 function savePrefs() {
   browser.storage.local
-    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode } })
+    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, theme } })
     .catch((e) => console.warn("Bookmark Gallery: could not save preferences", e));
 }
 
@@ -1378,13 +1379,16 @@ function renderPieSection(key, data) {
 }
 
 /* ---------- More insights: headline numbers, timeline, dead links, failures, folders, heatmap ----------
-   Plain HTML/CSS charts. Colors come from the validated data-viz palette (its dark
-   steps, checked against the card surface #1e2128): one hue per chart, never cycled. */
+   Plain HTML/CSS charts. Colors come from the validated data-viz palette (dark steps
+   on dark themes, light-surface steps on light ones; see --chart-* / --heat-* in
+   bookmarks.css): one hue per chart, never cycled. */
 
-const CHART_BLUE = "#3987e5";   // counts
-const CHART_ORANGE = "#d95926"; // dead-link share
-// Sequential ramp for the heatmap, dim -> bright (more = brighter on the dark surface).
-const HEAT_RAMP = ["#104281", "#1c5cab", "#2a78d6", "#5598e7", "#86b6ef", "#b7d3f6"];
+// Chart colors are CSS variables (set per theme in bookmarks.css), so a
+// theme change recolors the charts without re-rendering them.
+const CHART_BLUE = "var(--chart-count)";  // counts
+const CHART_ORANGE = "var(--chart-dead)"; // dead-link share
+// Sequential ramp for the heatmap: low -> high activity.
+const HEAT_RAMP = [1, 2, 3, 4, 5, 6].map((i) => `var(--heat-${i})`);
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const monthLabelFormatter = new Intl.DateTimeFormat(undefined, { month: "short", year: "2-digit" });
 const dayFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -3630,6 +3634,46 @@ function switchTab(tab) {
   }
   pumpQueue();
 }
+
+/* ============================================================
+   Color themes (palettes live in bookmarks.css as :root[data-theme="…"])
+   ============================================================ */
+
+const THEMES = [
+  { group: "Dark", items: [
+    ["midnight", "Midnight"], ["ocean", "Ocean"], ["forest", "Forest"], ["plum", "Plum"],
+    ["ember", "Ember"], ["mocha", "Mocha"], ["contrast", "High contrast"],
+  ] },
+  { group: "Light", items: [["daylight", "Daylight"], ["paper", "Paper"], ["mint", "Mint"], ["rose", "Rose"]] },
+  { group: "Automatic", items: [["system", "Match system"]] },
+];
+const THEME_IDS = new Set(THEMES.flatMap((g) => g.items.map(([id]) => id)));
+const THEME_MIRROR_KEY = "bmgallery::theme"; // read by theme.js before first paint
+let theme = "midnight";
+
+const themeSelect = document.getElementById("theme-select");
+themeSelect.replaceChildren(...THEMES.map(({ group, items }) => {
+  const optgroup = document.createElement("optgroup");
+  optgroup.label = group;
+  optgroup.append(...items.map(([id, name]) => new Option(name, id)));
+  return optgroup;
+}));
+
+function applyTheme(id) {
+  theme = THEME_IDS.has(id) ? id : "midnight";
+  document.documentElement.dataset.theme = theme;
+  themeSelect.value = theme;
+  try {
+    localStorage.setItem(THEME_MIRROR_KEY, theme);
+  } catch (e) {
+    // Fine: the theme still comes from prefs, just after a moment.
+  }
+}
+
+themeSelect.addEventListener("change", () => {
+  applyTheme(themeSelect.value);
+  savePrefs();
+});
 
 /* ============================================================
    Local helper server (optional — see server/README.md)

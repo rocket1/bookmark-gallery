@@ -177,7 +177,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   timeline (per year, or per month if < 2 years span), dead links by year (`isLikelyDead`
   share, years with ≥ 5 checked), failure reasons (`failureReason`), biggest folders (direct
   children by `parentId`), day × hour heatmap. Plain HTML/CSS; colors are the data-viz palette's
-  dark steps validated against the card surface (`CHART_BLUE`, `CHART_ORANGE`, `HEAT_RAMP`) —
+  steps validated against the card surface, as theme tokens (`CHART_BLUE`, `CHART_ORANGE`, `HEAT_RAMP` → `--chart-*` / `--heat-*`) —
   one hue per chart, never cycled. Marks carry `data-tip-value`/`data-tip-label` for the one
   shared `#chart-tooltip` (hover + focus); each chart has a "Show as table" twin.
 - **Network errors differ by browser**: Firefox "NetworkError…", Chrome "Failed to fetch" —
@@ -214,6 +214,13 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `middleware/security.js` must stay first in the chain after the logger (Host + extension-Origin checks, since it spends the
   user's API credits); `middleware/claude.js` puts `ctx.ai.ask()` on the context. Keep
   `docs/PRIVACY.md` in step if a task sends anything new.
+- **Themes** (header `#theme-select`, `THEMES` in bookmarks.js): sets `<html data-theme>`; each
+  palette is a `:root[data-theme="…"]` block of tokens in bookmarks.css (`:root` itself is
+  "midnight"; light themes share one block of light chart/shadow tokens; "system" follows
+  `prefers-color-scheme`). Never hardcode a color in CSS — use or add a token. Charts use
+  `var(--chart-count)` / `var(--chart-dead)` / `var(--heat-N)` so a switch recolors them live.
+  Saved in `prefs.theme`, mirrored to `localStorage` for `pages/theme.js`, which applies it in
+  `<head>` before first paint. Keep text ≥ 4.5:1 on `--surface` when adding a theme.
 - **Live sync**: `browser.bookmarks.on*` events trigger a debounced reload that keeps the
   list's scroll position.
 

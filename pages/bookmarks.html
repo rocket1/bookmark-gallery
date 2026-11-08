@@ -5,6 +5,8 @@
 <title>Bookmark Gallery</title>
 <link rel="icon" href="../icons/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="bookmarks.css">
+<!-- Sets <html data-theme> before first paint, so the saved theme doesn't flash. -->
+<script src="theme.js"></script>
 </head>
 <body>
 
@@ -35,6 +37,10 @@
         </div>
       </div>
       <button id="tab-btn-cleanup" class="tab-btn" role="tab" aria-selected="false">Clean up</button>
+      <!-- Options are filled from THEMES in bookmarks.js. -->
+      <div class="theme-picker" role="presentation">
+        <select id="theme-select" class="theme-select" aria-label="Color theme" title="Color theme"></select>
+      </div>
     </nav>
   </header>
 
