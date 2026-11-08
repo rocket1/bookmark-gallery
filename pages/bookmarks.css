@@ -12,10 +12,10 @@
   --on-error: #1a0b0b;
   --success: #4fd1a5;
   --warn: #ffce45;
-  --tint: var(--tint);   /* hover wash on chart rows/columns */
+  --tint: rgba(255, 255, 255, 0.04);   /* hover wash on chart rows/columns */
   --tooltip-bg: #0e0f13;
-  --shadow: var(--shadow);
-  --shadow-lg: var(--shadow-lg);
+  --shadow: rgba(0, 0, 0, 0.45);
+  --shadow-lg: rgba(0, 0, 0, 0.55);
   /* Data-viz colors (read by bookmarks.js): validated against --surface. */
   --chart-count: #3987e5;
   --chart-dead: #d95926;
