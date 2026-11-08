@@ -62,30 +62,34 @@ throwaway empty profile instead.
 
 ## What's in it
 
-### Tab 1 — Bookmarks
+### Bookmarks
 
 - A **virtualized list**: only the rows currently on screen are built as
   DOM elements, so it stays fast even with thousands of bookmarks.
 - **Search** by title or URL, and a **category filter** (Recipes, News &
-  Articles, Video, Shopping, etc.) that can be combined with the search box.
+  Articles, Video, Shopping, etc., plus PDFs and Local files) that can be combined
+  with the search box.
 - **Sort** by bookmark order, newest/oldest first, title, or failed links first.
-- **Three views** (List · By domain · Folders):
+- **Clear** resets the search and category in one click; while either is active, the
+  search box shows how many bookmarks match ("12 of 6,581").
+- **Three layouts** (List · Domains · Folders):
   - **List** — every bookmark, sortable.
-  - **By domain** — one row per website (e.g. `youtube.com — 42 bookmarks`);
+  - **Domains** — one row per website (e.g. `youtube.com — 42 bookmarks`);
     click to expand.
   - **Folders** — exactly as in Firefox: loose bookmarks and nested folders in
     Firefox's own order, indented, with empty folders marked. Searching shows
     matches inside their folders.
-  "Expand all" / "Collapse all" work in the grouped views. The view, open
+  In the grouped layouts one button expands every group, or collapses them all
+  once any is open. The layout, open
   groups/folders, and sort order are remembered between sessions.
 - Each row shows a thumbnail, title, site name, and description pulled
   from the page's Open Graph tags, with a status pill (Cached / Loading /
   Failed / N/A), a ↻ button to re-fetch just that one row, and a 🗑 button
-  to remove the bookmark (undoable — see Tab 4).
-- **"Refresh all previews"** clears the whole cache and re-fetches
-  everything as rows scroll into view.
+  to remove the bookmark (undoable — see Clean up).
+- **"Refresh previews"** (click twice to confirm) forgets every saved preview and
+  re-fetches each one as its row scrolls into view.
 
-### Tab 2 — Insights
+### Insights
 
 Headline numbers along the top — bookmarks and websites, your own folders,
 duplicate copies, dead links (of those checked), when you started bookmarking
@@ -117,11 +121,22 @@ the check keeps running while you use the other tabs. It uses the same host-thro
 rate-limit aware queue as the list view, so it's safe to run on a large
 collection, just possibly slow.
 
-### Views menu — Images, Recipes, …
+### The menu
 
-Images and every view plugin sit behind the **Views ▾** button in the header
-(it shows the name of the view you're on). Arrow keys move through the menu,
-Esc closes it.
+Everything else lives in one menu at the right of the header, whose button shows
+what you're looking at: **Bookmarks** (the list above, the default; clicking the
+logo always comes back here), **Images**, **Videos** and **Recipes**, then
+**Insights** and **Clean up**, then the **Theme** picker. Arrow keys move through
+it, Esc closes it.
+
+- **Videos**: a card grid of bookmarks on video sites (YouTube, Vimeo, Twitch, …),
+  pages that say they're a video, and links straight to video files. Thumbnails come
+  from each page's preview image, read only for the cards you scroll to.
+- **PDFs and local files** are in the Bookmarks category menu, under "Files": every
+  address ending in `.pdf` (plus arXiv PDF links), and every bookmark to a file or
+  folder on your computer (`file://`). Neither is ever downloaded. Firefox doesn't let
+  add-ons open local files, so clicking one copies its address for you to paste into
+  the address bar (Chrome opens them if "Allow access to file URLs" is on).
 
 #### Images
 

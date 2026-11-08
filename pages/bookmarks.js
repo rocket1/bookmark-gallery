@@ -159,8 +159,8 @@ const searchInput = document.getElementById("search-input");
 const categoryFilterEl = document.getElementById("category-filter");
 const refreshAllBtn = document.getElementById("refresh-all-btn");
 const viewButtons = [...document.querySelectorAll(".view-btn")];
-const expandAllBtn = document.getElementById("expand-all-btn");
-const collapseAllBtn = document.getElementById("collapse-all-btn");
+const expandToggleBtn = document.getElementById("expand-toggle-btn");
+const clearFiltersBtn = document.getElementById("clear-filters-btn");
 const emptyState = document.getElementById("empty-state");
 const checkStatusLabel = document.getElementById("check-status-label");
 const checkFill = document.getElementById("check-fill");
@@ -864,7 +864,10 @@ function applyFilters({ keepScroll = false } = {}) {
     const matchesText =
       !term || b.title.toLowerCase().includes(term) || b.url.toLowerCase().includes(term);
     const matchesCategory =
-      categoryFilterValue === "all" || getCategoryForBookmark(b) === categoryFilterValue;
+      categoryFilterValue === "all" ||
+      (categoryFilterValue.startsWith("kind:")
+        ? matchesKind(b, categoryFilterValue.slice(5))
+        : getCategoryForBookmark(b) === categoryFilterValue);
     return matchesText && matchesCategory;
   }));
 
@@ -873,8 +876,24 @@ function applyFilters({ keepScroll = false } = {}) {
   // is already in the header's check status.
   filterCount.hidden = !filterActive;
   filterCount.textContent = `${filteredBookmarks.length.toLocaleString()} of ${allBookmarks.length.toLocaleString()}`;
+  clearFiltersBtn.hidden = !filterActive;
 
   rebuildDisplayList({ keepScroll });
+}
+
+// The category menu's "Files" choices: matched by address, not by category.
+const PDF_PATH = /\.pdf$/i;
+function matchesKind(bookmark, kind) {
+  if (kind === "local") return /^file:/i.test(bookmark.url);
+  if (kind === "pdf") {
+    try {
+      const u = new URL(bookmark.url);
+      return PDF_PATH.test(u.pathname) || (/(^|\.)arxiv\.org$/i.test(u.hostname) && u.pathname.startsWith("/pdf/"));
+    } catch (e) {
+      return false;
+    }
+  }
+  return false;
 }
 
 function groupByDomain(list) {
@@ -922,6 +941,7 @@ function buildFolderDisplayList() {
 }
 
 function rebuildDisplayList({ keepScroll = false } = {}) {
+  updateExpandToggle();
   if (viewMode === "folders") {
     displayList = buildFolderDisplayList();
   } else if (viewMode === "list") {
@@ -1288,7 +1308,7 @@ function buildRowElement(bookmark, index) {
   } else if (hostname) {
     metaEl.textContent = hostname;
   } else {
-    metaEl.textContent = "Bookmarklet / internal link";
+    metaEl.textContent = nonWebLabel(bookmark.url);
   }
 
   const descEl = document.createElement("p");
@@ -1296,7 +1316,7 @@ function buildRowElement(bookmark, index) {
   if (record && record.status === "ok") {
     descEl.textContent = record.ogDescription || bookmark.url;
   } else if (record && record.status === "skipped") {
-    descEl.textContent = record.error;
+    descEl.textContent = localFilePath(bookmark.url) || record.error;
   } else if (record && record.status === "error") {
     const friendly =
       record.error && record.error.includes("429")
@@ -1353,9 +1373,7 @@ function buildRowElement(bookmark, index) {
 
   row.append(thumb, body, statusWrap);
 
-  row.addEventListener("click", () => {
-    browser.tabs.create({ url: bookmark.url });
-  });
+  row.addEventListener("click", () => openOrCopy(bookmark));
 
   return row;
 }
@@ -3603,9 +3621,13 @@ function registerView(def) {
   if (!label || typeof match !== "function" || typeof render !== "function") {
     throw new Error(`registerView("${id}"): label, match() and render() are required`);
   }
+  if (def.placement != null && def.placement !== "menu" && def.placement !== "tab") {
+    throw new Error(`registerView("${id}"): placement must be "menu" or "tab"`);
+  }
   const view = {
     id,
     def,
+    placement: def.placement || "menu",
     dataVersion: def.dataVersion || 1,
     button: null,
     panel: null,
@@ -3646,6 +3668,12 @@ function makeViewContext(view) {
     formatDate,
     isActive: () => activeTab === view.id,
     scheduleRender: () => scheduleViewRender(view),
+    /** Open the bookmark in a new tab, the same way a list row does. Resolves false if the browser refused. */
+    open: openBookmarkUrl,
+    /** Copy text to the clipboard (call from a click). Resolves true on success. */
+    copy: copyText,
+    /** Show a short message in the app's toast. */
+    toast: (message) => showToast(String(message)),
   });
 }
 
@@ -3667,6 +3695,52 @@ function runViewExtractors(page) {
     }
   }
   return data ? { extracted, views: data } : { extracted };
+}
+
+// Firefox refuses to let an add-on open file: URLs (and Chrome only allows it
+// with "Allow access to file URLs"), so callers get false back and can offer
+// to copy the address instead.
+function openBookmarkUrl(bookmark) {
+  return Promise.resolve()
+    .then(() => browser.tabs.create({ url: bookmark.url }))
+    .then(() => true, (e) => {
+      console.warn("Packrat: couldn't open", bookmark.url, e);
+      return false;
+    });
+}
+
+// Resolves false rather than hanging if the browser never answers (a pending
+// clipboard permission, an unfocused window), so callers can still say something.
+// Firefox never lets add-ons open file: URLs (Chrome only with "Allow access
+// to file URLs"), so for those the address is copied for pasting instead.
+async function openOrCopy(bookmark) {
+  if (await openBookmarkUrl(bookmark)) return;
+  if (!/^file:/i.test(bookmark.url)) return;
+  const copied = await copyText(bookmark.url);
+  showToast(copied
+    ? "Your browser doesn't let extensions open local files. Address copied: paste it into the address bar."
+    : "Your browser doesn't let extensions open local files, and the address couldn't be copied.");
+}
+
+// Rows for bookmarks that aren't web pages: a file on this computer says so
+// (and shows its path); anything else is a bookmarklet or browser page.
+function nonWebLabel(url) {
+  return /^file:/i.test(url) ? "Local file" : "Bookmarklet / internal link";
+}
+
+function localFilePath(url) {
+  if (!/^file:/i.test(url)) return "";
+  try {
+    return decodeURIComponent(new URL(url).pathname);
+  } catch (e) {
+    return url;
+  }
+}
+
+function copyText(text) {
+  const write = Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => true, () => false);
+  const giveUp = new Promise((resolve) => setTimeout(resolve, 1500, false));
+  return Promise.race([write, giveUp]);
 }
 
 function ensureViewData(view, bookmark) {
@@ -3717,16 +3791,26 @@ function onViewBookmarkFetched(bookmark) {
 // its optional stylesheet, and one mount() call to build its controls.
 function mountViews() {
   for (const view of views) {
-    // Views live in the header's "Views" menu, after Images.
+    // placement "tab": a header tab of its own, after Images (in script order).
+    // placement "menu" (default): an entry in the header's "Views" menu.
     const button = document.createElement("button");
     button.id = `tab-btn-view-${view.id}`;
-    button.className = "views-item";
-    button.setAttribute("role", "menuitemradio");
-    button.setAttribute("aria-checked", "false");
     button.textContent = view.def.label;
-    if (view.def.title) button.dataset.hint = view.def.title;
+    if (view.placement === "tab") {
+      button.className = "tab-btn";
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-selected", "false");
+      if (view.def.title) button.title = view.def.title;
+      document.querySelector(".tab-nav").prepend(button);
+    } else {
+      button.className = "views-item";
+      // A short description under the name; without one the name alone shows.
+      button.setAttribute("role", "menuitemradio");
+      button.setAttribute("aria-checked", "false");
+      if (view.def.title) button.dataset.hint = view.def.title;
+      document.getElementById("views-end").before(button);
+    }
     button.addEventListener("click", () => switchTab(view.id));
-    viewsListEl.appendChild(button);
 
     const panel = document.createElement("section");
     panel.id = `panel-view-${view.id}`;
@@ -3778,10 +3862,10 @@ function switchTab(tab) {
       t.button.setAttribute("aria-selected", String(active));
     }
   }
-  // The Views button stands in for whichever view is showing.
+  // The menu button shows the name of whatever is showing.
   viewsBtn.classList.toggle("active", Boolean(activeView));
   viewsBtnLabel.textContent = activeView ? activeView.textContent : "Views";
-  closeViewsMenu();
+  closeMenus();
 
   if (tab === "list") {
     // Re-measure now that the scroll container is visible again, and
@@ -4041,13 +4125,13 @@ function renderBookmarkCard() {
     }
   }
 
-  bmCardSite.textContent = [ok && record.ogSiteName, hostname].filter(Boolean).join(" · ") || "Bookmarklet / internal link";
+  bmCardSite.textContent = [ok && record.ogSiteName, hostname].filter(Boolean).join(" · ") || nonWebLabel(bookmark.url);
   bmCardTitle.textContent = (ok && record.ogTitle) || bookmark.title;
 
   let desc = "";
   if (ok) desc = record.ogDescription || "";
   else if (record && record.status === "error") desc = "Preview unavailable: " + (record.error || "couldn't load this page.");
-  else if (record && record.status === "skipped") desc = record.error || "";
+  else if (record && record.status === "skipped") desc = localFilePath(bookmark.url) || record.error || "";
   else if (isFetchableUrl(bookmark.url)) desc = "Loading the preview…";
   bmCardDesc.textContent = desc;
   bmCardDesc.hidden = !desc;
@@ -4207,9 +4291,8 @@ function applyViewModeUi() {
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-pressed", String(active));
   });
-  const grouped = viewMode !== "list";
-  expandAllBtn.hidden = !grouped;
-  collapseAllBtn.hidden = !grouped;
+  expandToggleBtn.hidden = viewMode === "list";
+  updateExpandToggle();
   // The Folders view always mirrors Firefox's own order.
   sortSelectEl.disabled = viewMode === "folders";
   sortSelectEl.title = viewMode === "folders" ? "The Folders view always uses Firefox's order" : "Sort order";
@@ -4223,21 +4306,43 @@ viewButtons.forEach((btn) => btn.addEventListener("click", () => {
   rebuildDisplayList();
 }));
 
-expandAllBtn.addEventListener("click", () => {
-  if (viewMode === "folders") folderInfo.forEach((_, id) => expandedFolders.add(id));
-  else groupByDomain(filteredBookmarks).forEach((_, domain) => expandedDomains.add(domain));
-  savePrefs();
-  rebuildDisplayList({ keepScroll: true });
+// Any group open (in the current layout) -> the button collapses everything;
+// all closed -> it expands everything.
+function anyGroupOpen() {
+  return viewMode === "folders" ? expandedFolders.size > 0 : expandedDomains.size > 0;
+}
+
+function updateExpandToggle() {
+  expandToggleBtn.textContent = anyGroupOpen() ? "Collapse all" : "Expand all";
+}
+
+expandToggleBtn.addEventListener("click", () => {
+  if (anyGroupOpen()) {
+    if (viewMode === "folders") expandedFolders.clear();
+    else expandedDomains.clear();
+    savePrefs();
+    rebuildDisplayList();
+  } else {
+    if (viewMode === "folders") folderInfo.forEach((_, id) => expandedFolders.add(id));
+    else groupByDomain(filteredBookmarks).forEach((_, domain) => expandedDomains.add(domain));
+    savePrefs();
+    rebuildDisplayList({ keepScroll: true });
+  }
 });
 
-collapseAllBtn.addEventListener("click", () => {
-  if (viewMode === "folders") expandedFolders.clear();
-  else expandedDomains.clear();
-  savePrefs();
-  rebuildDisplayList();
+clearFiltersBtn.addEventListener("click", () => {
+  searchInput.value = "";
+  categoryFilterEl.value = categoryFilterValue = "all";
+  applyFilters();
+  searchInput.focus();
 });
 
+// Forgets every saved preview, so it asks first (click twice, like the other bulk actions).
 refreshAllBtn.addEventListener("click", () => {
+  confirmClick(refreshAllBtn, "Click again to forget all previews", refreshAllPreviews);
+});
+
+function refreshAllPreviews() {
   clearAllCache();
   bulkCheckRunning = false;
   queuePaused = false;
@@ -4246,7 +4351,7 @@ refreshAllBtn.addEventListener("click", () => {
   queuedByUrl = new Map(fetchQueue.map((item) => [item.bookmark.url, item]));
   renderVisibleRows();
   renderCheckStatus();
-});
+}
 
 function toggleBulkCheck() {
   if (!bulkCheckRunning) {
@@ -4272,48 +4377,86 @@ function toggleBulkCheck() {
 checkToggleBtn.addEventListener("click", toggleBulkCheck);
 
 tabBtnList.addEventListener("click", () => switchTab("list"));
+// Logo + name in the header: back to the Bookmarks list without reloading the page
+// (the href is only a fallback, e.g. for middle-click / open in new tab).
+document.getElementById("home-link").addEventListener("click", (event) => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  switchTab("list");
+});
 tabBtnInsights.addEventListener("click", () => switchTab("insights"));
 tabBtnImages.addEventListener("click", () => switchTab("images"));
 
 /* ---------- Views menu (Images + view plugins) ---------- */
 
-const viewsMenuItems = () => [...viewsListEl.querySelectorAll(".views-item")];
+// The header menu: a button that opens a list of menuitemradio items.
+// Arrow keys / Home / End move between items, Esc closes (back to the button),
+// and the menu closes when focus or a click goes anywhere outside it. It also
+// holds the theme <select>, which Tab can reach; arrows skip it.
+const headerMenus = [
+  { button: viewsBtn, list: viewsListEl },
+];
 
-function openViewsMenu(focusItem = "checked") {
-  viewsListEl.hidden = false;
-  viewsBtn.setAttribute("aria-expanded", "true");
-  const items = viewsMenuItems();
+function menuItems(menu) {
+  return [...menu.list.querySelectorAll(".views-item")];
+}
+
+function openMenu(menu, focusItem = "checked") {
+  closeMenus();
+  menu.list.hidden = false;
+  menu.button.setAttribute("aria-expanded", "true");
+  const items = menuItems(menu);
   const target = focusItem === "last" ? items[items.length - 1]
     : items.find((i) => i.getAttribute("aria-checked") === "true") || items[0];
   if (target) target.focus();
 }
 
-function closeViewsMenu({ refocus = false } = {}) {
-  if (viewsListEl.hidden) return;
-  viewsListEl.hidden = true;
-  viewsBtn.setAttribute("aria-expanded", "false");
-  if (refocus) viewsBtn.focus();
+function closeMenu(menu, { refocus = false } = {}) {
+  if (menu.list.hidden) return;
+  menu.list.hidden = true;
+  menu.button.setAttribute("aria-expanded", "false");
+  if (refocus) menu.button.focus();
 }
 
-viewsBtn.addEventListener("click", () => (viewsListEl.hidden ? openViewsMenu() : closeViewsMenu()));
-viewsBtn.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    openViewsMenu(e.key === "ArrowUp" ? "last" : "checked");
-  }
-});
-viewsListEl.addEventListener("keydown", (e) => {
-  const items = viewsMenuItems();
-  const i = items.indexOf(document.activeElement);
-  const go = (n) => { e.preventDefault(); items[(n + items.length) % items.length].focus(); };
-  if (e.key === "ArrowDown") go(i + 1);
-  else if (e.key === "ArrowUp") go(i - 1);
-  else if (e.key === "Home") go(0);
-  else if (e.key === "End") go(items.length - 1);
-  else if (e.key === "Escape" || e.key === "Tab") closeViewsMenu({ refocus: e.key === "Escape" });
-});
+function closeMenus() {
+  headerMenus.forEach((menu) => closeMenu(menu));
+}
+
+for (const menu of headerMenus) {
+  const wrap = menu.button.closest(".views-menu");
+  // Focusable itself, so a click on a non-focusable part of the menu (the
+  // separator, the "Theme" label) keeps focus inside instead of closing it.
+  menu.list.tabIndex = -1;
+  menu.button.addEventListener("click", () => (menu.list.hidden ? openMenu(menu) : closeMenu(menu)));
+  menu.button.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      openMenu(menu, e.key === "ArrowUp" ? "last" : "checked");
+    }
+  });
+  menu.list.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeMenu(menu, { refocus: true });
+      return;
+    }
+    const items = menuItems(menu);
+    const i = items.indexOf(document.activeElement);
+    if (i < 0) return; // e.g. the theme select: let it handle its own keys
+    const go = (n) => { e.preventDefault(); items[(n + items.length) % items.length].focus(); };
+    if (e.key === "ArrowDown") go(i + 1);
+    else if (e.key === "ArrowUp") go(i - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(items.length - 1);
+  });
+  wrap.addEventListener("focusout", (e) => {
+    if (!wrap.contains(e.relatedTarget)) closeMenu(menu);
+  });
+}
 document.addEventListener("pointerdown", (e) => {
-  if (!e.target.closest(".views-menu")) closeViewsMenu();
+  for (const menu of headerMenus) {
+    if (!menu.button.closest(".views-menu").contains(e.target)) closeMenu(menu);
+  }
 });
 tabBtnCleanup.addEventListener("click", () => switchTab("cleanup"));
 

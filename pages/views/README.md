@@ -7,7 +7,9 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
 
 1. Create `pages/views/<name>.js` (and optionally `<name>.css`).
 2. Add `<script src="views/<name>.js"></script>` to `pages/bookmarks.html`, after
-   `bookmarks.js`. Views appear in the header's **Views ▾** menu, after Images, in script order.
+   `bookmarks.js`. Views appear in the header's **Views ▾** menu after Bookmarks and Images,
+   in script order (`videos.js`, then `recipes.js`). `placement: "tab"` puts one in the header
+   as a button of its own instead; nothing built-in uses that now.
 3. Reload the add-on.
 
 ```js
@@ -15,8 +17,9 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
 (() => {
   Packrat.registerView({
     id: "videos",                       // lowercase; also the tab's fetch-queue source
-    label: "Videos",                    // name in the Views menu
-    title: "Every video bookmark",      // optional one-line description under the name
+    label: "Videos",                    // name in the Views menu (or on the tab)
+    title: "Every video bookmark",      // optional one-line description (menu hint / tab tooltip)
+    placement: "menu",                  // optional: "menu" (default) or "tab"
     stylesheet: "views/videos.css",     // optional, relative to pages/
 
     // Required: which bookmarks belong here. Any attribute works —
@@ -51,6 +54,8 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
 | `ctx.category(b)`, `ctx.hostname(url)` | Same category guess and hostname the rest of the app uses. |
 | `ctx.plural(n, "thing")`, `ctx.formatDate(ts)` | Formatting helpers. |
 | `ctx.isActive()`, `ctx.scheduleRender()` | Whether the tab is showing; ask for a throttled re-render. |
+| `ctx.open(b)` | Open the bookmark in a new tab. Resolves `false` if the browser refused (e.g. `file:` URLs in Firefox). |
+| `ctx.copy(text)`, `ctx.toast(message)` | Copy to the clipboard (resolves `true`/`false`; call it from a click) and show the app's toast. |
 
 ## Rules
 

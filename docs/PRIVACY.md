@@ -19,7 +19,7 @@ analytics and no tracking.
   Reddit's official embed endpoint (`reddit.com/oembed`) instead of the page.
 - **Preview images and site icons** (and, for image bookmarks, the first few kilobytes of the
   image to read its size) are loaded from the sites that host them, the same way
-  any web page loads an image. In the "By domain" view, each site's icon comes from
+  any web page loads an image. In the "Domains" layout, each site's icon comes from
   that site itself (the icon its page declares, or its `/favicon.ico`), never from a
   third-party icon service.
 
@@ -38,7 +38,7 @@ Everything is kept in the browser's own extension storage on your device:
 - a trash of bookmarks you removed through the extension, so they can be restored.
 
 This data is not synced or uploaded anywhere. Uninstalling the extension deletes it.
-"Refresh all previews" and "Empty trash" clear parts of it at any time.
+"Refresh previews" and "Empty trash" clear parts of it at any time.
 
 ## Optional local helper
 

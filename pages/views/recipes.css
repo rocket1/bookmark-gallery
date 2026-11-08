@@ -22,7 +22,7 @@
   min-width: 160px;
   padding: 9px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
   font-size: 13.5px;
@@ -31,7 +31,7 @@
 .recipes-select {
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
   font-size: 13px;

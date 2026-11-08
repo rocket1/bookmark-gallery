@@ -40,10 +40,12 @@ once uploaded to AMO — never change it after the first submission.
 > click "info" for a details card: preview image, description, folder, date added,
 > category and link status. Handles collections of 30,000+ bookmarks.
 >
-> **Views** — focused galleries for particular kinds of bookmark:
+> **Views** — the same collection, shown for what it is:
 > • Images — a masonry wall of every image you've saved.
+> • Videos — your saved videos as thumbnail cards.
 > • Recipes — your saved recipes as recipe cards with photo, time, rating and
 >   servings; open one for the ingredients and step-by-step method.
+> Saved PDFs and files on your computer are one click away in the category filter.
 >
 > **Insights** — how many bookmarks you have and since when, what you saved each
 > year, which links have died (and how link rot grows with age), why links fail,

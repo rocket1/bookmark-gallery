@@ -3,6 +3,15 @@
   --surface: #1e2128;
   --surface-hover: #262a33;
   --border: #2d313b;
+  /* Derived from each theme's own colors, so every palette gets them:
+     outlines of inputs, selects and menus (≥ 3:1 against the page), and a menu
+     surface a step above the page so an open dropdown stands out from cards. */
+  /* Mix ratios checked for every theme (WCAG: outlines ≥ 3:1 on --bg, --surface
+     and --popover; menu text ≥ 4.5:1 on --popover and --popover-hover). */
+  --border-strong: color-mix(in srgb, var(--text) 44%, var(--surface));
+  --popover: color-mix(in srgb, var(--text) 6%, var(--surface));
+  --popover-hover: color-mix(in srgb, var(--text) 12%, var(--surface));
+  --menu-hint: color-mix(in srgb, var(--text) 40%, var(--text-muted)); /* descriptions in menus */
   --text: #e7e9ee;
   --text-muted: #8b909c;
   --accent: #5ea1ff;
@@ -100,6 +109,9 @@
   --tooltip-bg: var(--surface);
   --shadow: rgba(20, 22, 28, 0.14);
   --shadow-lg: rgba(20, 22, 28, 0.2);
+  --border-strong: color-mix(in srgb, var(--text) 60%, var(--surface));
+  --popover: var(--surface);
+  --popover-hover: var(--surface-hover);
   /* On a light surface, more = darker. */
   --chart-count: #1f6fd1;
   --chart-dead: #c2410c;
@@ -118,6 +130,9 @@
     --tooltip-bg: var(--surface);
     --shadow: rgba(20, 22, 28, 0.14);
     --shadow-lg: rgba(20, 22, 28, 0.2);
+    --border-strong: color-mix(in srgb, var(--text) 60%, var(--surface));
+    --popover: var(--surface);
+    --popover-hover: var(--surface-hover);
     --chart-count: #1f6fd1;
     --chart-dead: #c2410c;
     --heat-1: #dbe8fb; --heat-2: #b3cff5; --heat-3: #84b0ec;
@@ -126,39 +141,44 @@
   }
 }
 
-/* Header theme picker */
-.theme-picker {
+/* Theme row at the bottom of the header menu: "Theme" and a compact select. */
+.menu-theme {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 6px 6px 30px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
 }
 
 .theme-select {
   appearance: none;
-  background: none;
-  border: none;
-  border-radius: 8px;
-  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background-color: var(--bg);
+  color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  padding: 8px 26px 8px 14px;
+  padding: 6px 24px 6px 10px;
   cursor: pointer;
   /* caret */
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
                     linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: right 13px center, right 9px center;
+  background-position: right 12px center, right 8px center;
   background-size: 4px 4px;
   background-repeat: no-repeat;
 }
 
-.theme-select:hover,
-.theme-select:focus-visible {
-  color: var(--text);
-  outline: none;
+.theme-select:hover {
+  border-color: var(--text-muted);
 }
 
 .theme-select:focus-visible {
-  box-shadow: 0 0 0 2px var(--accent);
+  outline: none;
+  border-color: var(--accent);
 }
 
 .theme-select option,
@@ -208,6 +228,18 @@ body {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 10px;
+}
+
+.toolbar-heading:hover h1 {
+  color: var(--accent);
+}
+
+.toolbar-heading:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 
 .app-logo {
@@ -290,7 +322,7 @@ body {
   background: var(--bg);
   padding: 4px;
   border-radius: 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
 }
 
 .tab-btn {
@@ -300,7 +332,7 @@ body {
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
-  padding: 8px 18px;
+  padding: 8px 14px;
   border-radius: 8px;
   cursor: pointer;
 }
@@ -314,10 +346,15 @@ body {
   color: var(--accent);
 }
 
-/* Views menu: Images + view plugins behind one tab-like button. */
+/* Header menu: Bookmarks, Images, Videos, view plugins · Insights, Clean up ·
+   Theme, behind one tab-like button that shows what's open. */
 .views-menu {
   position: relative;
   display: flex;
+}
+
+.views-menu[hidden] {
+  display: none;
 }
 
 .views-btn {
@@ -332,23 +369,36 @@ body {
   opacity: 0.8;
 }
 
+/* The menu sits at the header's right end, so its list opens leftwards
+   (right-aligned to the button) and never pushes past the window's edge. */
 .views-list {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
   z-index: 40;
-  min-width: 220px;
+  min-width: 260px;
+  max-width: calc(100vw - 32px);
   display: flex;
   flex-direction: column;
   padding: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--popover);
+  border: 1px solid var(--border-strong);
   border-radius: 10px;
-  box-shadow: 0 14px 34px var(--shadow);
+  box-shadow: 0 18px 44px var(--shadow-lg), 0 2px 8px var(--shadow);
 }
 
 .views-list[hidden] {
   display: none;
+}
+
+.views-list:focus {
+  outline: none;
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border-strong);
 }
 
 .views-item {
@@ -374,13 +424,17 @@ body {
   content: attr(data-hint);
   font-size: 11.5px;
   font-weight: 400;
-  color: var(--text-muted);
+  color: var(--menu-hint);
 }
 
 .views-item:hover,
 .views-item:focus-visible {
-  background: var(--surface-hover);
+  background: var(--popover-hover);
   outline: none;
+}
+
+.views-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .views-item[aria-checked="true"]::before {
@@ -392,49 +446,19 @@ body {
   font-weight: 700;
 }
 
-@media (max-width: 1080px) {
-  .views-menu,
-  .theme-picker {
-    flex: 1 1 0;
-  }
-
-  .theme-select {
-    width: 100%;
-    text-align: center;
-  }
-
-  .views-btn {
-    flex: 1 1 0;
-  }
-
-  .views-list {
-    left: auto;
-    right: 0;
-  }
-}
-
-@media (max-width: 1080px) {
+@media (max-width: 560px) {
+  /* Logo and the menu on top, the check status below. */
   .toolbar {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
-      "brand status"
-      "tabs  tabs";
-    padding: 12px 20px;
+      "brand  tabs"
+      "status status";
+    gap: 10px 14px;
+    padding: 10px 16px;
   }
 
   .tab-nav {
-    width: 100%;
-  }
-
-  .tab-btn {
-    flex: 1 1 0;
-  }
-}
-
-@media (max-width: 560px) {
-  .toolbar {
-    gap: 10px 14px;
-    padding: 10px 16px;
+    justify-self: end;
   }
 
   /* The logo carries the brand; keep the title for screen readers. */
@@ -445,11 +469,6 @@ body {
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
-  }
-
-  .tab-btn {
-    padding: 7px 6px;
-    font-size: 12.5px;
   }
 
   .check-status {
@@ -494,12 +513,20 @@ body {
   background: var(--surface);
 }
 
-#search-input {
+/* Search with the "N of M" count inside it, on the right. */
+.search-box {
+  position: relative;
   flex: 1 1 220px;
   min-width: 160px;
+  display: flex;
+}
+
+#search-input {
+  flex: 1 1 auto;
+  min-width: 0;
   padding: 9px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
   font-size: 13.5px;
@@ -510,8 +537,12 @@ body {
     padding: 12px 16px;
   }
 
-  #search-input {
+  .search-box {
     flex-basis: 100%;
+  }
+
+  .controls-sep {
+    display: none;
   }
 
   #category-filter,
@@ -521,7 +552,16 @@ body {
   }
 }
 
+.search-box:has(.filter-count:not([hidden])) #search-input {
+  padding-right: 120px; /* room for the count (and the field's own clear ×) */
+}
+
 .filter-count {
+  position: absolute;
+  right: 34px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
   font-size: 12px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -536,7 +576,7 @@ body {
 #sort-select {
   padding: 9px 10px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
   font-size: 13px;
@@ -547,6 +587,19 @@ body {
 #sort-select:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+/* Separates the filters from the layout switch. */
+.controls-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 4px;
+  background: var(--border);
+}
+
+/* Pushed to the far end: an occasional action, not a filter. */
+.list-controls-end {
+  margin-left: auto;
 }
 
 .btn {
@@ -681,7 +734,7 @@ body {
   gap: 2px;
   padding: 3px;
   border-radius: 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--bg);
 }
 

@@ -11,10 +11,11 @@
 <body>
 
   <header class="toolbar">
-    <div class="toolbar-heading">
+    <!-- Logo + name: back to the Bookmarks list (the default tab). -->
+    <a id="home-link" class="toolbar-heading" href="bookmarks.html" title="Back to Bookmarks">
       <img class="app-logo" src="../icons/logo.svg" alt="" width="30" height="30">
-      <h1>Bookmark Gallery</h1>
-    </div>
+      <h1>Packrat</h1>
+    </a>
 
     <div class="check-status" role="status">
       <div class="check-status-body">
@@ -24,22 +25,26 @@
       <button id="check-toggle-btn" class="btn btn-ghost btn-small"></button>
     </div>
 
-    <nav class="tab-nav" role="tablist">
-      <button id="tab-btn-list" class="tab-btn active" role="tab" aria-selected="true">Bookmarks</button>
-      <button id="tab-btn-insights" class="tab-btn" role="tab" aria-selected="false">Insights</button>
-      <!-- Views: Images plus every view plugin (mountViews adds those). -->
+    <!-- One menu: the views of your bookmarks, then Insights / Clean up, then the theme. -->
+    <nav class="tab-nav" aria-label="Main">
       <div class="views-menu">
-        <button id="views-btn" class="tab-btn views-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="views-list">
-          <span id="views-btn-label">Views</span><span class="views-caret" aria-hidden="true">▾</span>
+        <button id="views-btn" class="tab-btn views-btn active" aria-haspopup="menu" aria-expanded="false" aria-controls="views-list">
+          <span id="views-btn-label">Bookmarks</span><span class="views-caret" aria-hidden="true">▾</span>
         </button>
         <div id="views-list" class="views-list" role="menu" hidden>
+          <button id="tab-btn-list" class="views-item" role="menuitemradio" aria-checked="true" data-hint="Every bookmark, with search and filters">Bookmarks</button>
           <button id="tab-btn-images" class="views-item" role="menuitemradio" aria-checked="false" data-hint="Masonry of image bookmarks">Images</button>
+          <!-- View plugins with the default "menu" placement are inserted here, before #views-end, by mountViews(). -->
+          <div id="views-end" class="menu-sep" role="separator"></div>
+          <button id="tab-btn-insights" class="views-item" role="menuitemradio" aria-checked="false" data-hint="Charts and numbers about your collection">Insights</button>
+          <button id="tab-btn-cleanup" class="views-item" role="menuitemradio" aria-checked="false" data-hint="Duplicates, broken links, empty folders, trash">Clean up</button>
+          <div class="menu-sep" role="separator"></div>
+          <!-- Options are filled from THEMES in bookmarks.js. -->
+          <label class="menu-theme">
+            <span>Theme</span>
+            <select id="theme-select" class="theme-select" title="Color theme"></select>
+          </label>
         </div>
-      </div>
-      <button id="tab-btn-cleanup" class="tab-btn" role="tab" aria-selected="false">Clean up</button>
-      <!-- Options are filled from THEMES in bookmarks.js. -->
-      <div class="theme-picker" role="presentation">
-        <select id="theme-select" class="theme-select" aria-label="Color theme" title="Color theme"></select>
       </div>
     </nav>
   </header>
@@ -47,18 +52,27 @@
   <!-- ===================== TAB 1: LIST ===================== -->
   <section id="panel-list" class="tab-panel">
 
+    <!-- Filters (search, category, sort, clear) · layout (list / domains / folders) · refresh. -->
     <div class="list-controls">
-      <input
-        id="search-input"
-        type="search"
-        placeholder="Filter by title or URL…"
-        autocomplete="off"
-        spellcheck="false"
-      />
-      <span id="filter-count" class="filter-count" hidden></span>
+      <div class="search-box">
+        <input
+          id="search-input"
+          type="search"
+          placeholder="Search titles and addresses…"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <span id="filter-count" class="filter-count" hidden></span>
+      </div>
 
-      <select id="category-filter" title="Filter by category">
-        <option value="all">All categories</option>
+      <select id="category-filter" title="Show only a category or kind of file">
+        <option value="all">All bookmarks</option>
+        <!-- Not categories: matched by address (see matchesKind in bookmarks.js). -->
+        <optgroup label="Files">
+          <option value="kind:pdf">PDFs</option>
+          <option value="kind:local">Local files</option>
+        </optgroup>
+        <optgroup label="Categories">
         <option value="Recipes">Recipes</option>
         <option value="News &amp; Articles">News &amp; Articles</option>
         <option value="Video">Video</option>
@@ -71,6 +85,7 @@
         <option value="Forum">Forum</option>
         <option value="Blog">Blog</option>
         <option value="Other">Other</option>
+        </optgroup>
       </select>
 
       <select id="sort-select" title="Sort order">
@@ -81,16 +96,20 @@
         <option value="status">Failed first</option>
       </select>
 
-      <div class="view-switch" role="group" aria-label="View">
-        <button class="view-btn" data-view="list" title="Every bookmark in one list">List</button>
-        <button class="view-btn" data-view="domain" title="Grouped by website">By domain</button>
-        <button class="view-btn" data-view="folders" title="Exactly as in Firefox: folders and order">Folders</button>
-      </div>
-      <button id="expand-all-btn" class="btn btn-ghost" hidden>Expand all</button>
-      <button id="collapse-all-btn" class="btn btn-ghost" hidden>Collapse all</button>
+      <button id="clear-filters-btn" class="btn btn-ghost btn-small" hidden>Clear</button>
 
-      <button id="refresh-all-btn" class="btn btn-secondary" title="Re-fetch preview data for every bookmark, ignoring the cache">
-        Refresh all previews
+      <span class="controls-sep" aria-hidden="true"></span>
+
+      <div class="view-switch" role="group" aria-label="Layout">
+        <button class="view-btn" data-view="list" title="Every bookmark in one list">List</button>
+        <button class="view-btn" data-view="domain" title="Grouped by website">Domains</button>
+        <button class="view-btn" data-view="folders" title="Exactly as in your browser: folders and order">Folders</button>
+      </div>
+      <!-- One button: "Expand all" while every group is closed, "Collapse all" once any is open. -->
+      <button id="expand-toggle-btn" class="btn btn-ghost btn-small" hidden>Expand all</button>
+
+      <button id="refresh-all-btn" class="btn btn-ghost btn-small list-controls-end" title="Forget every saved preview and re-check bookmarks as they come into view">
+        Refresh previews
       </button>
     </div>
 
@@ -371,6 +390,7 @@
 
   <script src="bookmarks.js"></script>
   <!-- View plugins: each registers its own tab (see views/README.md). -->
+  <script src="views/videos.js"></script>
   <script src="views/recipes.js"></script>
 </body>
 </html>

@@ -178,9 +178,30 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   (parents first, siblings by index); folders are recreated via `resolveFolder`.
 - **Broken links**: `isLikelyDead()` = HTTP 404/410 or `NetworkError`; others (403/429/5xx,
   timeouts) are listed but never auto-selected.
-- **Views menu**: Images and every view plugin are `.views-item` (`role="menuitemradio"`) entries
-  in `#views-list` behind the header's `#views-btn`, not tab buttons. `switchTab()` sets
-  `aria-checked` on them and relabels/activates `#views-btn` with the showing view's name.
+- **Header** = logo (home link → `switchTab("list")`), check status, and one menu in `.tab-nav`:
+  `#views-btn` over `#views-list`, which holds Bookmarks (the list, the default) and Images, then
+  view plugins with the default `placement: "menu"` (Videos, Recipes; inserted before `#views-end` in
+  script order), a separator, Insights and Clean up, another separator, and the `#theme-select` row.
+  Every entry is a `.views-item` (`role="menuitemradio"`) that is also its tab's `button` in `tabs`;
+  `switchTab()` sets `aria-checked` and labels `#views-btn` with the showing entry's name.
+  `headerMenus` + `openMenu`/`closeMenu`/`closeMenus` handle it: arrows/Home/End over items (they skip
+  the theme select), Esc, and closing on focus or a click outside (the list is `tabIndex = -1` so
+  clicks on its non-focusable parts stay inside). The list is right-aligned to the button and capped
+  at the window width (it used to stick out and scroll the page sideways). `placement: "tab"` still
+  works for plugins (a `.tab-btn` prepended to `.tab-nav`), but nothing uses it.
+- **List controls**: filters (search box with the "N of M" count inside it, category, sort, `Clear`
+  shown while a filter is active) · `.controls-sep` · layout switch (List / Domains / Folders) and one
+  `#expand-toggle-btn` ("Collapse all" while any group in that layout is open, else "Expand all";
+  `updateExpandToggle()` runs in every `rebuildDisplayList`) · "Refresh previews" at the far end,
+  which wipes the whole preview cache, so it goes through `confirmClick`.
+- **Files filters**: the list's category menu has a "Files" group, PDFs (`kind:pdf`: `.pdf` path or arXiv
+  `/pdf/`) and Local files (`kind:local`: `file:` URLs), matched by address in `matchesKind()`, not by
+  category. A list-row click goes through `openOrCopy()`: browsers refuse to let add-ons open `file:`
+  URLs (Firefox always; Chrome without "Allow access to file URLs"), so it copies the address and says
+  so. Non-web rows say "Local file" + the path (`nonWebLabel` / `localFilePath`) rather than the cached
+  "bookmarklet" text.
+- **Videos view** (`views/videos.js` + `.css`): card grid of category "Video" plus video-file URLs; fetches
+  only the shown cards' pages (for og:image); cards are real `<a target=_blank>` links.
 - **Insights extras** (`renderInsightsExtras`, called from `renderInsights`): KPI tiles,
   timeline (per year, or per month if < 2 years span), dead links by year (`isLikelyDead`
   share, years with ≥ 5 checked), failure reasons (`failureReason`), biggest folders (direct
@@ -190,8 +211,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   shared `#chart-tooltip` (hover + focus); each chart has a "Show as table" twin.
 - **Network errors differ by browser**: Firefox "NetworkError…", Chrome "Failed to fetch" —
   always test with `NETWORK_ERROR`, never one wording.
-- **View plugins** (`registerView`, exposed as `window.BookmarkGallery`): each adds an entry to
-  the Views menu plus `panel-view-<id>` (inserted before Clean up, via `mountViews()` in `init`)
+- **View plugins** (`registerView`, exposed as `window.Packrat`): each adds a header tab or a
+  Views-menu entry (`placement`) plus `panel-view-<id>` (inserted before Clean up, via `mountViews()` in `init`)
   and is appended to `tabs`, which `switchTab()` loops over. The view id doubles as its fetch-queue
   source (`isSourceActive`: runs only while that tab shows). `match(bookmark, ctx)` picks its
   bookmarks; `render(list, ctx)` runs on tab show and throttled (`scheduleViewRender`) after a
@@ -229,7 +250,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   site; the small "info" button after its title (`.row-info`, shown on row hover/focus) opens a details
   dialog (image, description, folder, dates, category, status, AI description). A fetch completing
   for the shown bookmark re-renders the card.
-- **Site icons** ("By domain" headers via `domainIconEl`, and list-row thumbnails with no preview image, via `attachSiteIcon`; `resolveSiteIcon` resolves each host once): the page's declared icon
+- **Site icons** ("Domains" layout headers via `domainIconEl`, and list-row thumbnails with no preview image, via `attachSiteIcon`; `resolveSiteIcon` resolves each host once): the page's declared icon
   (`record.icon` via `pageIcon()`, collected per host in `domainIcons`), else
   `https://<host>/favicon.ico`, else a letter placeholder. Never a third-party favicon service
   (privacy policy). One element per host in `domainIconCache`, moved into each rebuilt header
@@ -241,6 +262,10 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `var(--chart-count)` / `var(--chart-dead)` / `var(--heat-N)` so a switch recolors them live.
   Saved in `prefs.theme`, mirrored to `localStorage` for `pages/theme.js`, which applies it in
   `<head>` before first paint. Keep text ≥ 4.5:1 on `--surface` when adding a theme.
+  `--border-strong` (control and menu outlines), `--popover` / `--popover-hover` (menu surfaces) and
+  `--menu-hint` are mixed from each theme's own `--text` / `--surface` / `--text-muted`, with ratios
+  checked against every palette; light themes override the mixes. Use them for anything that pops over
+  the page, and re-check if you change a palette.
 - **Live sync**: `browser.bookmarks.on*` events trigger a debounced reload that keeps the
   list's scroll position.
 
