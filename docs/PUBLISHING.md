@@ -80,13 +80,16 @@ broken links, organizer
 
 **Privacy policy URL:** https://github.com/rocket1/bookmark-gallery/blob/main/docs/PRIVACY.md
 
-## Images you still need to make
+## Store images
 
-- **Screenshots** — Chrome: 1–5 at **1280×800** (or 640×400). AMO: any size, a few
-  of the same. Use your real collection for these: the Bookmarks list, Insights,
-  the Recipes view with a recipe open, Clean up, a bookmark's info card, and one
-  shot in a light theme.
-- **Chrome small promo tile** — **440×280**.
+Ready in `docs/store-assets/` (made from a fictional demo collection with original
+illustrations, so no real bookmarks or third-party photos appear; the site icons are
+the sites' own favicons):
+
+- **Screenshots**, 1280×800 (Chrome takes up to 5; AMO takes any number):
+  `1-bookmarks`, `2-domains-light-theme`, `3-recipes`, `4-recipe-card`, `5-images`,
+  `6-videos`, `7-insights`, `8-clean-up`. Suggested five for Chrome: 1, 3, 5, 7, 8.
+- **Chrome small promo tile**, 440×280: `promo-tile-440x280.png`.
 - Icons are already in the package (`icons/png/logo-128.png` is the store icon).
 
 ## Chrome Web Store — privacy practices tab
