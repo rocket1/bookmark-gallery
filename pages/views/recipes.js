@@ -243,6 +243,15 @@
     return node;
   }
 
+  // Sites put whatever they computed into nutrition.calories ("958.1333333333333",
+  // "320 kcal", "1,200 calories"). Show a whole number; leave text without a number as is.
+  // Done at display time so recipes already cached are fixed too.
+  function formatCalories(value) {
+    const match = String(value || "").replace(/(\d),(\d{3})\b/g, "$1$2").match(/\d+(?:\.\d+)?/);
+    if (!match) return value || "";
+    return Math.round(parseFloat(match[0])).toLocaleString();
+  }
+
   function formatMinutes(min) {
     if (!min) return "";
     if (min < 60) return `${min} min`;
@@ -586,7 +595,7 @@
     if (recipe) {
       if (recipe.servings) meta.appendChild(el("span", "recipe-chip", `🍽 ${recipe.servings}`));
       if (recipe.ingredients.length) meta.appendChild(el("span", "recipe-chip", `🧺 ${recipe.ingredients.length} ingredients`));
-      if (recipe.calories) meta.appendChild(el("span", "recipe-chip", `🔥 ${recipe.calories}`));
+      if (recipe.calories) meta.appendChild(el("span", "recipe-chip", `🔥 ${formatCalories(recipe.calories)} kcal`));
       [...recipe.cuisine, ...recipe.course].slice(0, 3).forEach((t) => meta.appendChild(el("span", "recipe-chip recipe-tag", t)));
     } else if (entry.pending) {
       meta.appendChild(el("span", "recipe-chip recipe-chip-muted recipe-chip-pending", "Reading recipe…"));
@@ -667,7 +676,7 @@
     stat("Cook", formatMinutes(recipe.cookMin));
     stat("Total", formatMinutes(recipe.totalMin));
     stat("Yield", recipe.servings);
-    stat("Calories", recipe.calories);
+    stat("Calories", formatCalories(recipe.calories));
 
     const columns = el("div", "recipe-columns");
 
