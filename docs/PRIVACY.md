@@ -29,8 +29,8 @@ or start "Check remaining" yourself.
 Everything is kept in the browser's own extension storage on your device:
 
 - previews read from your bookmarked pages (title, description, image address,
-  category, the page's own topic tags, and recipe details for recipe pages);
-- the last description written by the optional local helper, if you used it;
+  category, and recipe details for recipe pages);
+- descriptions written by the optional local helper, if you used it;
 - image sizes, so the Images view can lay out quickly;
 - your view preferences;
 - a trash of bookmarks you removed through the extension, so they can be restored.
@@ -46,7 +46,7 @@ you open Insights, the extension checks whether a helper is running at `127.0.0.
 computer only). If none is, nothing else happens.
 
 If one is running and you press **Describe my bookmarks**, the extension sends that helper
-counts of your bookmarks' tags, categories and sites. It doesn't send any addresses or titles.
+counts of your bookmarks' categories and sites. It doesn't send any addresses or titles.
 The helper you run then sends those counts to Anthropic's API, using your own API key, to write
 the description, so Anthropic's privacy terms apply to that request. The extension never sends
 anything to the helper unless you press the button, and the developer receives nothing.

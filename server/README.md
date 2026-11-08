@@ -32,7 +32,7 @@ subscription doesn't include API access.
 ```sh
 curl -s localhost:41777/v1/health
 curl -s localhost:41777/v1/tasks/describe-collection -H 'Content-Type: application/json' \
-  -d '{"bookmarkCount":3,"checkedCount":3,"taggedCount":3,"tags":[["sourdough",2],["synth",1]],"categories":[],"domains":[]}'
+  -d '{"bookmarkCount":3,"checkedCount":3,"categories":[["Recipes",2],["Music",1]],"domains":[["seriouseats.com",2]]}'
 ```
 
 ## Adding middleware and tasks

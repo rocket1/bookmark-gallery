@@ -729,6 +729,10 @@ body {
 }
 
 /* "Your collection, described" — needs the local helper server */
+.ai-card {
+  margin-top: 20px; /* sits below the Insights note, outside the chart grid */
+}
+
 .ai-result {
   margin: 0 0 14px;
   max-width: 72ch;

@@ -204,13 +204,10 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   tall windows). Card images start via `imageObserver` ~1200px ahead (not `loading="lazy"`,
   which pops in late in Firefox) and appear after `img.decode()`. The detail sheet is an
   in-panel overlay (Esc / backdrop closes).
-- **Tags**: `extractTags()` stores a page's own topic tags as `record.tags` (meta keywords /
-  news_keywords, `article:tag`, JSON-LD `keywords`; lower-cased, ≤ `MAX_TAGS_PER_PAGE`). Records
-  cached before this have none until refreshed.
 - **Local helper** (`server/`, optional): `detectLocalHelper()` probes `HELPER_URL/v1/health` when
   Insights opens (throttled by `HELPER_PROBE_MS`); features are gated on its `tasks` list
   (`helperHasTask`) and stay hidden when it's not running. "Your collection, described"
-  (`#ai-card`) POSTs `collectTagSummary()` (aggregate tag/category/domain counts only, never
+  (`#ai-card`) POSTs `collectCategorySummary()` (aggregate category/domain counts only, never
   URLs or titles) to `/v1/tasks/describe-collection` **only on button press**, never automatically.
   The result is saved under `bmgallery::helper::describe` and rendered with `textContent`. Server:
   `lib/app.js` is a tiny `use(ctx, next)` middleware chain + `task(name, fn)` router;

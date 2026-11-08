@@ -761,7 +761,6 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
       ogImage: resolveUrl(meta("og:image"), bookmark.url),
       ogSiteName: meta("og:site_name") || "",
       category,
-      tags: extractTags(doc, jsonLd),
       ...runViewExtractors({ doc, url: bookmark.url, jsonLd, meta }),
       fetchedAt: Date.now(),
     };
@@ -769,36 +768,6 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
     clearTimeout(timeoutId);
     if (cancelSignal) cancelSignal.removeEventListener("abort", onCancel);
   }
-}
-
-// The page's own topic tags: <meta name="keywords">, news_keywords,
-// article:tag (one meta per tag) and JSON-LD `keywords`. Lower-cased and
-// de-duplicated; capped so keyword-stuffed pages don't bloat the cache.
-const MAX_TAGS_PER_PAGE = 20;
-function extractTags(doc, jsonLd) {
-  const raw = [];
-  doc.querySelectorAll('meta[name="keywords" i], meta[name="news_keywords" i]').forEach((el) => {
-    raw.push(...(el.getAttribute("content") || "").split(","));
-  });
-  doc.querySelectorAll('meta[property="article:tag"], meta[name="article:tag"]').forEach((el) => {
-    raw.push(el.getAttribute("content") || "");
-  });
-  const fromJsonLd = (item) => {
-    if (!item || typeof item !== "object") return;
-    const k = item.keywords;
-    if (typeof k === "string") raw.push(...k.split(","));
-    else if (Array.isArray(k)) raw.push(...k.filter((t) => typeof t === "string"));
-    if (Array.isArray(item["@graph"])) item["@graph"].forEach(fromJsonLd);
-  };
-  jsonLd.forEach(fromJsonLd);
-
-  const tags = new Set();
-  for (const t of raw) {
-    const tag = t.replace(/\s+/g, " ").trim().toLowerCase();
-    if (tag.length >= 2 && tag.length <= 40) tags.add(tag);
-    if (tags.size >= MAX_TAGS_PER_PAGE) break;
-  }
-  return [...tags];
 }
 
 function redditRecord(bookmark, data) {
@@ -3670,7 +3639,7 @@ let helperInfo = null;     // /v1/health answer while the helper is reachable, e
 let helperCheckedAt = 0;
 let helperBusy = false;
 let helperError = "";
-let helperResult = null;   // { text, model, at, tagCount, bookmarkCount } (persisted)
+let helperResult = null;   // { text, model, at, bookmarkCount, categoryCount } (persisted)
 
 const aiCard = document.getElementById("ai-card");
 const aiRunBtn = document.getElementById("ai-run-btn");
@@ -3698,25 +3667,19 @@ async function detectLocalHelper({ force = false } = {}) {
   renderHelperCard();
 }
 
-// Aggregate counts only — no URLs or titles leave the browser.
-function collectTagSummary() {
-  const tagCounts = new Map();
+// Aggregate counts only — no URLs or titles leave the browser. Categories
+// are the same ones the "By category" chart shows (unchecked bookmarks get
+// the URL/title guess); top sites give the model something specific to go on.
+function collectCategorySummary() {
   const categoryCounts = new Map();
   const domainCounts = new Map();
   let checkedCount = 0;
-  let taggedCount = 0;
   const bump = (map, key) => map.set(key, (map.get(key) || 0) + 1);
 
   for (const b of allBookmarks) {
     let record = readCache(b.url);
     if (record && record.status === "loading" && record.previous) record = record.previous;
-    if (record && record.status === "ok") {
-      checkedCount += 1;
-      if (record.tags && record.tags.length) {
-        taggedCount += 1;
-        record.tags.forEach((t) => bump(tagCounts, t));
-      }
-    }
+    if (record && record.status === "ok") checkedCount += 1;
     bump(categoryCounts, getCategoryForBookmark(b));
     const host = hostnameOf(b.url).replace(/^www\./, "");
     if (host) bump(domainCounts, host);
@@ -3726,8 +3689,6 @@ function collectTagSummary() {
   return {
     bookmarkCount: allBookmarks.length,
     checkedCount,
-    taggedCount,
-    tags: top(tagCounts, 300),
     categories: top(categoryCounts, 40),
     domains: top(domainCounts, 60),
   };
@@ -3735,7 +3696,7 @@ function collectTagSummary() {
 
 async function describeCollection() {
   if (helperBusy) return;
-  const summary = collectTagSummary();
+  const summary = collectCategorySummary();
   helperBusy = true;
   helperError = "";
   renderHelperCard();
@@ -3753,8 +3714,8 @@ async function describeCollection() {
       text: String(data.text || ""),
       model: String(data.model || ""),
       at: Date.now(),
-      tagCount: summary.tags.length,
-      bookmarkCount: summary.taggedCount,
+      bookmarkCount: summary.bookmarkCount,
+      categoryCount: summary.categories.length,
     };
     browser.storage.local.set({ [HELPER_RESULT_KEY]: helperResult }).catch(() => {});
   } catch (e) {
@@ -3788,8 +3749,11 @@ function renderHelperCard() {
     aiStatus.textContent = "Asking your local helper…";
   } else if (helperResult) {
     const when = new Date(helperResult.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-    aiStatus.textContent = `${when} · ${helperResult.tagCount.toLocaleString()} tags from ${helperResult.bookmarkCount.toLocaleString()} bookmarks`
-      + (helperResult.model ? ` · ${helperResult.model}` : "");
+    // Results saved by the earlier tag-based version have no categoryCount.
+    const basis = helperResult.categoryCount
+      ? `${helperResult.bookmarkCount.toLocaleString()} bookmarks in ${plural(helperResult.categoryCount, "category", "categories")}`
+      : "";
+    aiStatus.textContent = [when, basis, helperResult.model].filter(Boolean).join(" · ");
   } else {
     aiStatus.textContent = "";
   }
