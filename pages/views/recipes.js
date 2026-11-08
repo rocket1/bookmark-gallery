@@ -24,6 +24,10 @@
   /* ---------- Extraction (runs on every fetched page) ---------- */
 
   const htmlParser = new DOMParser(); // documents it makes are inert: no scripts, no image loads
+  // Same as withoutInlineHandlers() in bookmarks.js: renames on*= attributes so Chrome
+  // doesn't log a CSP violation for each one it parses (they could never run anyway).
+  const parseHtml = (s) =>
+    htmlParser.parseFromString(s.replace(/<[^>]+>/g, (tag) => tag.replace(/(\s)on([a-z]+\s*=)/gi, "$1data-on$2")), "text/html");
 
   function clip(s, max) {
     return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;
@@ -34,7 +38,7 @@
     if (value == null) return "";
     if (typeof value === "object") value = value.text || value.name || "";
     let s = String(value);
-    if (/[<&]/.test(s)) s = htmlParser.parseFromString(s, "text/html").body.textContent || "";
+    if (/[<&]/.test(s)) s = parseHtml(s).body.textContent || "";
     return clip(s.replace(/\s+/g, " ").trim(), max);
   }
 
@@ -119,7 +123,7 @@
   // A single instructions string may hold a whole HTML list, or one step per line.
   function splitSteps(s) {
     if (/</.test(s)) {
-      const doc = htmlParser.parseFromString(s, "text/html");
+      const doc = parseHtml(s);
       const blocks = [...doc.querySelectorAll("li, p")].map((el) => plainText(el.textContent, MAX_TEXT)).filter(Boolean);
       if (blocks.length) return blocks;
       s = doc.body.textContent || "";

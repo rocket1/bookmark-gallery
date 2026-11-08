@@ -740,7 +740,7 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
     if (isRedditPost) return redditRecord(bookmark, await response.json());
 
     const html = await response.text();
-    const doc = new DOMParser().parseFromString(html, "text/html");
+    const doc = new DOMParser().parseFromString(withoutInlineHandlers(html), "text/html");
 
     const meta = (property) => {
       const el =
@@ -813,6 +813,15 @@ function redditRecord(bookmark, data) {
     ...runViewExtractors(null), // no page to read, but don't re-fetch it for one
     fetchedAt: Date.now(),
   };
+}
+
+// Pages are full of onload=/onerror= attributes. DOMParser's document is inert, so
+// they could never run, but Chrome still checks each one against the extension's
+// CSP while parsing and logs "Executing inline event handler violates…" on the
+// extension's Errors page. Renaming them (inside tags only) first keeps that quiet.
+// Nothing reads on* attributes. pages/views/recipes.js has a copy for its own parsing.
+function withoutInlineHandlers(html) {
+  return html.replace(/<[^>]+>/g, (tag) => tag.replace(/(\s)on([a-z]+\s*=)/gi, "$1data-on$2"));
 }
 
 function resolveUrl(maybeRelative, baseUrl) {
