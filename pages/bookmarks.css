@@ -613,6 +613,22 @@ body {
   position: relative;
 }
 
+/* Zero-height sticky layer: takes no space, so row offsets are unchanged. */
+.sticky-header {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 3;
+}
+
+.sticky-header[hidden] {
+  display: none;
+}
+
+.row-header-sticky {
+  box-shadow: 0 6px 10px -6px var(--shadow);
+}
+
 .spacer {
   position: relative;
   width: 100%;

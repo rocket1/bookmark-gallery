@@ -86,6 +86,10 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   one whose record object changed — never clear and re-append all rows: removing/re-inserting
   restarts every loading pulse and the list flickers. Pulses take `--shimmer-delay`
   (`shimmerDelay()`, phase-locked to `SHIMMER_MS`) so ones started at different times stay in sync.
+- **Sticky domain header** (`renderStickyHeader`, run at the end of every `renderVisibleRows`):
+  rows are absolutely positioned, so CSS sticky can't pin them. `#sticky-header` is a zero-height
+  `position: sticky` layer before `#spacer` holding a copy of the current open group's header,
+  pushed up by the next header; clicking it to collapse scrolls to that header. Domain view only.
 - **View modes** (`viewMode`: `list | domain | folders`, persisted with `expandedDomains` /
   `expandedFolders`): `folders` walks `bookmarkTree` (the raw `getTree()` root) in Firefox's
   order — loose bookmarks and nested folders, indented by depth (`FOLDER_INDENT_PX`), sort

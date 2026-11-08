@@ -151,6 +151,7 @@ let queuePaused = false;      // true while the user has paused fetching
 const scrollContainer = document.getElementById("scroll-container");
 const spacer = document.getElementById("spacer");
 const visibleRowsEl = document.getElementById("visible-rows");
+const stickyHeaderEl = document.getElementById("sticky-header");
 const filterCount = document.getElementById("filter-count");
 const searchInput = document.getElementById("search-input");
 const categoryFilterEl = document.getElementById("category-filter");
@@ -1031,11 +1032,43 @@ function renderVisibleRows() {
   }
   visibleRowsEl.appendChild(fragment);
   renderedRows = nextRows;
+  renderStickyHeader();
 }
 
-function buildHeaderRow(item, index) {
+// "By domain": the header of the group you're scrolled into stays pinned to
+// the top of the list. Rows are absolutely positioned (virtual list), so CSS
+// sticky can't do it; #sticky-header is a zero-height sticky layer holding a
+// copy of that header. The next header pushes it up as it arrives. Rebuilt on
+// every render (after the rows) so the domain's shared icon element lands here.
+function renderStickyHeader() {
+  const scrollTop = scrollContainer.scrollTop;
+  let index = -1;
+  if (viewMode === "domain" && displayList.length) {
+    for (let i = rowAt(scrollTop); i >= 0; i--) {
+      if (displayList[i].type === "header") { index = i; break; }
+    }
+  }
+  const item = index >= 0 ? displayList[index] : null;
+  // Only once its own header has started to scroll away, and only for an open group.
+  if (!item || rowOffsets[index] >= scrollTop || !expandedDomains.has(item.domain)) {
+    stickyHeaderEl.hidden = true;
+    stickyHeaderEl.replaceChildren();
+    return;
+  }
+
+  const row = buildHeaderRow(item, index, { sticky: true });
+  let next = index + 1;
+  while (next < displayList.length && displayList[next].type !== "header") next++;
+  const push = next < displayList.length ? Math.min(0, rowOffsets[next] - scrollTop - HEADER_HEIGHT) : 0;
+  row.style.top = "0";
+  row.style.transform = push ? `translateY(${push}px)` : "";
+  stickyHeaderEl.replaceChildren(row);
+  stickyHeaderEl.hidden = false;
+}
+
+function buildHeaderRow(item, index, { sticky = false } = {}) {
   const row = document.createElement("div");
-  row.className = "row row-header";
+  row.className = "row row-header" + (sticky ? " row-header-sticky" : "");
   row.style.top = rowOffsets[index] + "px";
 
   const expanded = expandedDomains.has(item.domain);
@@ -1058,6 +1091,12 @@ function buildHeaderRow(item, index) {
     else expandedDomains.add(item.domain);
     savePrefs();
     rebuildDisplayList({ keepScroll: true });
+    // Collapsing from the pinned copy: land on that header, not somewhere
+    // further down the list. (Rows above it keep their offsets.)
+    if (sticky) {
+      scrollContainer.scrollTop = rowOffsets[index];
+      renderVisibleRows();
+    }
   });
 
   return row;
