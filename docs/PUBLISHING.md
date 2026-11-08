@@ -36,7 +36,9 @@ once uploaded to AMO — never change it after the first submission.
 >
 > **Bookmarks** — every bookmark in one fast list with the page's title, description
 > and preview image. Search, filter by category, sort by date or title, or group
-> by website or by your own folders. Handles collections of 30,000+ bookmarks.
+> by website (with each site's icon) or by your own folders. Hover a bookmark and
+> click "info" for a details card: preview image, description, folder, date added,
+> category and link status. Handles collections of 30,000+ bookmarks.
 >
 > **Views** — focused galleries for particular kinds of bookmark:
 > • Images — a masonry wall of every image you've saved.
@@ -52,9 +54,16 @@ once uploaded to AMO — never change it after the first submission.
 > folders by category. Everything removed goes to a trash and can be restored to
 > its original folder and position; every Smart cleanup move can be undone.
 >
+> **Themes** — eleven color schemes, dark and light, or follow your system setting.
+>
 > **Private by design** — no account, no server, no analytics. Previews are read
 > straight from the sites you bookmarked (without your cookies) and stored only
 > on your device.
+>
+> **Optional AI descriptions** — if you run the open-source Bookmark Gallery helper
+> on your own computer with your own Anthropic API key, a button can describe your
+> collection or a single bookmark. Nothing is sent unless you press it, and the
+> extension works fully without the helper.
 >
 > Open source: https://github.com/rocket1/bookmark-gallery
 
@@ -73,7 +82,8 @@ broken links, organizer
 
 - **Screenshots** — Chrome: 1–5 at **1280×800** (or 640×400). AMO: any size, a few
   of the same. Use your real collection for these: the Bookmarks list, Insights,
-  the Recipes view with a recipe open, and Clean up.
+  the Recipes view with a recipe open, Clean up, a bookmark's info card, and one
+  shot in a light theme.
 - **Chrome small promo tile** — **440×280**.
 - Icons are already in the package (`icons/png/logo-128.png` is the store icon).
 
@@ -96,7 +106,9 @@ broken links, organizer
   of bookmarks) exceeds the default 10 MB quota.
 - **Host permission `<all_urls>`** — Bookmarks can point to any website. The extension
   requests each bookmarked page (without cookies) to read its Open Graph preview and
-  recipe data and to detect broken links. No content is injected into any site.
+  recipe data and to detect broken links, and loads each site's own icon. It also
+  checks for the user's optional local helper at `http://127.0.0.1:41777` (on their
+  own computer). No content is injected into any site.
 
 **Remote code:** No — all code ships in the package; nothing is loaded from elsewhere.
 
@@ -105,7 +117,10 @@ leaves the device, but the extension *handles* browsing data, so the conservativ
 answer is to tick **Web history** (bookmarked addresses) and **Website content**
 (page previews), then certify all three statements: not sold to third parties,
 not used for purposes unrelated to the single purpose, not used for
-creditworthiness or lending.
+creditworthiness or lending. The optional local helper doesn't change this: the
+extension only sends to it (on the user's own machine) when the user presses a
+button, and the helper calls Anthropic with the user's own key; the developer
+receives nothing.
 
 ## AMO — submission notes
 
@@ -121,6 +136,15 @@ to the sites the user bookmarked.
 > (credentials: "omit", referrerPolicy: "no-referrer") and to read image headers for
 > the Images view. Page HTML is parsed with DOMParser and only extracted text is
 > inserted, via textContent. No content scripts.
+>
+> The extension also sends a GET to `http://127.0.0.1:41777/v1/health` when Insights
+> or a bookmark's info card opens. That is an optional helper server the user can run
+> on their own computer (`server/` in the repository; not part of this package). If it
+> isn't running, nothing else happens. If it is, the "Describe my bookmarks" and
+> "Describe with AI" buttons POST to it, only when pressed. The first sends aggregate
+> category and site counts; the second sends one bookmark's address, title,
+> description and category. The responses are shown as plain text via textContent.
+> Nothing goes to the developer.
 
 **Support for Firefox for Android:** none (no bookmarks API there) — leave it unticked.
 

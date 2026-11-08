@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Bookmark Gallery",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Browse every bookmark as a virtual scrolling list, enriched with Open Graph previews (title, description, image) pulled from each site and cached locally.",
 
   "permissions": [
