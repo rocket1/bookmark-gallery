@@ -701,6 +701,43 @@ body {
   font-size: 13px;
 }
 
+/* Site icon on "By domain" headers: a letter until (unless) the favicon loads. */
+.domain-icon {
+  position: relative;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-right: -4px; /* the row's 14px gap is a bit wide next to the label */
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+}
+
+.domain-icon img {
+  position: absolute;
+  inset: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  object-fit: contain;
+  opacity: 0;
+}
+
+.domain-icon.loaded {
+  color: transparent; /* hide the letter behind the icon */
+  background: transparent;
+  border-color: transparent;
+}
+
+.domain-icon.loaded img {
+  opacity: 1;
+}
+
 .row-header-label {
   flex: 1 1 auto;
   font-size: 14px;
@@ -734,6 +771,25 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* No preview image: the site's icon, centred, over the letter placeholder. */
+.row-thumb {
+  position: relative;
+}
+
+.row-thumb.has-icon {
+  color: transparent; /* hide the letter */
+}
+
+.row-thumb img.row-thumb-icon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 32px;
+  height: 32px;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
 }
 
 .row-body {

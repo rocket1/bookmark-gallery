@@ -214,6 +214,11 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `middleware/security.js` must stay first in the chain after the logger (Host + extension-Origin checks, since it spends the
   user's API credits); `middleware/claude.js` puts `ctx.ai.ask()` on the context. Keep
   `docs/PRIVACY.md` in step if a task sends anything new.
+- **Site icons** ("By domain" headers via `domainIconEl`, and list-row thumbnails with no preview image, via `attachSiteIcon`; `resolveSiteIcon` resolves each host once): the page's declared icon
+  (`record.icon` via `pageIcon()`, collected per host in `domainIcons`), else
+  `https://<host>/favicon.ico`, else a letter placeholder. Never a third-party favicon service
+  (privacy policy). One element per host in `domainIconCache`, moved into each rebuilt header
+  row so loaded icons don't reload/flicker on scroll.
 - **Themes** (header `#theme-select`, `THEMES` in bookmarks.js): sets `<html data-theme>`; each
   palette is a `:root[data-theme="…"]` block of tokens in bookmarks.css (`:root` itself is
   "midnight"; light themes share one block of light chart/shadow tokens; "system" follows

@@ -17,9 +17,11 @@ analytics and no tracking.
   requests are sent **without your cookies and without a referrer**, so the site
   sees an anonymous visit, not a logged-in one. For Reddit post links it uses
   Reddit's official embed endpoint (`reddit.com/oembed`) instead of the page.
-- **Preview images** (and, for image bookmarks, the first few kilobytes of the
+- **Preview images and site icons** (and, for image bookmarks, the first few kilobytes of the
   image to read its size) are loaded from the sites that host them, the same way
-  any web page loads an image.
+  any web page loads an image. In the "By domain" view, each site's icon comes from
+  that site itself (the icon its page declares, or its `/favicon.ico`), never from a
+  third-party icon service.
 
 Pages are only requested when you scroll to a bookmark, open a view that needs it,
 or start "Check remaining" yourself.

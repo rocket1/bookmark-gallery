@@ -106,6 +106,7 @@ let filteredBookmarks = [];   // after search + category filter
 let displayList = [];         // what the virtual scroller renders: bookmark rows and/or group headers
 let ogCache = new Map();      // in-memory mirror of browser.storage.local, url -> record
 let imageDims = new Map();    // image url -> { w, h, at } or { failed: true, at }
+let domainIcons = new Map();  // hostname -> icon URL a fetched page of that site declared
 
 let viewMode = "list";        // "list" | "domain" | "folders"
 let expandedDomains = new Set();
@@ -354,6 +355,7 @@ async function loadStorage() {
   helperResult = stored[HELPER_RESULT_KEY] || null;
 
   await migrateLocalStorageCache();
+  ogCache.forEach((record, url) => noteDomainIcon(url, record));
 }
 
 // Earlier versions cached previews in localStorage (~5 MB quota). Move
@@ -380,12 +382,20 @@ async function migrateLocalStorageCache() {
   oldKeys.forEach((key) => localStorage.removeItem(key));
 }
 
+function noteDomainIcon(url, record) {
+  if (record && record.icon) {
+    const host = hostnameOf(url);
+    if (host && !domainIcons.has(host)) domainIcons.set(host, record.icon);
+  }
+}
+
 function readCache(url) {
   return ogCache.get(url) || null;
 }
 
 function writeCache(url, record) {
   ogCache.set(url, record);
+  noteDomainIcon(url, record);
   browser.storage.local.set({ [cacheKey(url)]: record }).catch((e) => {
     console.warn("Bookmark Gallery: could not persist cache for", url, e);
   });
@@ -761,6 +771,7 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
       ogDescription,
       ogImage: resolveUrl(meta("og:image"), bookmark.url),
       ogSiteName: meta("og:site_name") || "",
+      icon: pageIcon(doc, response.url || bookmark.url),
       category,
       ...runViewExtractors({ doc, url: bookmark.url, jsonLd, meta }),
       fetchedAt: Date.now(),
@@ -769,6 +780,16 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
     clearTimeout(timeoutId);
     if (cancelSignal) cancelSignal.removeEventListener("abort", onCancel);
   }
+}
+
+// The site's icon as the page declares it (prefers a real-size icon/SVG over
+// the 180px apple-touch-icon, which often has padding baked in).
+function pageIcon(doc, baseUrl) {
+  const el = doc.querySelector('link[rel~="icon" i][type="image/svg+xml"]')
+    || doc.querySelector('link[rel~="icon" i]')
+    || doc.querySelector('link[rel="apple-touch-icon" i]');
+  const href = resolveUrl(el && el.getAttribute("href"), baseUrl);
+  return /^https?:/i.test(href) ? href : ""; // no data:/javascript: icons
 }
 
 function redditRecord(bookmark, data) {
@@ -1027,7 +1048,7 @@ function buildHeaderRow(item, index) {
   count.className = "row-header-count";
   count.textContent = `${item.count} bookmark${item.count === 1 ? "" : "s"}`;
 
-  row.append(chevron, label, count);
+  row.append(chevron, domainIconEl(item.domain), label, count);
   row.addEventListener("click", () => {
     if (expandedDomains.has(item.domain)) expandedDomains.delete(item.domain);
     else expandedDomains.add(item.domain);
@@ -1036,6 +1057,75 @@ function buildHeaderRow(item, index) {
   });
 
   return row;
+}
+
+// Site icons: the icon a fetched page declared (domainIcons), else
+// https://<host>/favicon.ico. Each host is resolved once, off-DOM; the answer
+// (a URL, or null when nothing loads) is kept, so rows rebuilt while scrolling
+// show it straight away. Used by "By domain" headers and by row thumbnails
+// that have no preview image.
+const siteIconState = new Map(); // hostname -> { src: url | null | undefined (pending), waiters: [] }
+function resolveSiteIcon(host, onReady) {
+  let state = siteIconState.get(host);
+  if (!state) {
+    state = { src: undefined, waiters: [] };
+    siteIconState.set(host, state);
+    const candidates = [domainIcons.get(host), `https://${host}/favicon.ico`].filter(Boolean);
+    const probe = new Image();
+    probe.referrerPolicy = "no-referrer";
+    const settle = (src) => {
+      state.src = src;
+      state.waiters.splice(0).forEach((fn) => fn(src));
+    };
+    probe.onload = () => {
+      // Some sites answer /favicon.ico with a 1×1 spacer; treat that as missing.
+      if (probe.naturalWidth > 1) settle(probe.src);
+      else probe.onerror();
+    };
+    probe.onerror = () => {
+      candidates.shift();
+      if (candidates.length) probe.src = candidates[0];
+      else settle(null);
+    };
+    probe.src = candidates[0];
+  }
+  if (state.src !== undefined) return state.src; // known now (null = no icon)
+  if (onReady) state.waiters.push(onReady);
+  return undefined;
+}
+
+// Puts the site's icon into `container` (on top of its letter placeholder)
+// once it's known; `loadedClass` goes on the container when it shows.
+function attachSiteIcon(container, host, imgClass, loadedClass) {
+  if (!host || host === "Other") return;
+  const show = (src) => {
+    if (!src || container.dataset.iconDone) return;
+    container.dataset.iconDone = "1";
+    const img = document.createElement("img");
+    img.className = imgClass;
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.src = src;
+    container.appendChild(img);
+    container.classList.add(loadedClass);
+  };
+  const src = resolveSiteIcon(host, show);
+  if (src) show(src);
+}
+
+// One icon element per domain header, moved into each rebuilt header row so it
+// never reloads or flickers.
+const domainIconCache = new Map(); // hostname -> icon element
+function domainIconEl(host) {
+  let el = domainIconCache.get(host);
+  if (el) return el;
+  el = document.createElement("span");
+  el.className = "domain-icon";
+  el.setAttribute("aria-hidden", "true");
+  el.textContent = (host.replace(/^www\./, "").charAt(0) || "?").toUpperCase();
+  domainIconCache.set(host, el);
+  attachSiteIcon(el, host, "domain-icon-img", "loaded");
+  return el;
 }
 
 function buildFolderRow(item, index) {
@@ -1094,16 +1184,24 @@ function buildRowElement(bookmark, index) {
   // Thumbnail
   const thumb = document.createElement("div");
   thumb.className = "row-thumb";
+  // No preview image (e.g. Facebook only shows anonymous visitors a login
+  // page): show the site's icon on top of the letter instead.
+  const iconThumb = () => {
+    thumb.textContent = initial;
+    if (isHttp) attachSiteIcon(thumb, hostnameOf(bookmark.url), "row-thumb-icon", "has-icon");
+  };
   if (record && record.status === "ok" && record.ogImage) {
     const img = document.createElement("img");
     img.src = record.ogImage;
     img.alt = "";
     img.loading = "lazy";
-    img.onerror = () => { img.remove(); thumb.textContent = initial; };
+    img.onerror = () => { img.remove(); iconThumb(); };
     thumb.appendChild(img);
-  } else {
+  } else if (status === "loading" || status === "pending") {
     thumb.textContent = initial;
-    if (status === "loading" || status === "pending") thumb.classList.add("skeleton");
+    thumb.classList.add("skeleton");
+  } else {
+    iconThumb();
   }
 
   // Body
