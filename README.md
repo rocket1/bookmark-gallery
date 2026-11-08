@@ -1,4 +1,4 @@
-# Bookmark Gallery — Firefox extension
+# Packrat — Firefox extension
 
 Reads every bookmark in your Firefox bookmarks (all folders) and shows them
 as a virtual scrolling list enriched with Open Graph data (title,
@@ -14,7 +14,7 @@ remove them from Firefox, with undo.
 3. Click **"Load Temporary Add-on…"**.
 4. Select the `manifest.json` file inside the unzipped folder.
 5. Click the extension's toolbar icon (pin it via the puzzle-piece
-   "Extensions" menu if you don't see it) to open the Bookmark Gallery tab.
+   "Extensions" menu if you don't see it) to open the Packrat tab.
 
 Already loaded it before? Find it in the `about:debugging` list and click
 **Reload** instead of removing and re-adding it.

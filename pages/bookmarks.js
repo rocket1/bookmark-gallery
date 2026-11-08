@@ -28,7 +28,9 @@ let BUILT_IN_FOLDERS = new Set();         // the root and every folder directly 
 const FOLDER_REMAP_KEY = "bmgallery::folderRemap"; // deleted folder id -> id of the folder recreated for it
 // Bulk removals move bookmarks into a temporary "staging" folder and delete
 // that folder in one call — see removeBookmarks for why.
-const STAGING_TITLE = "Bookmark Gallery — removing…";
+const STAGING_TITLE = "Packrat — removing…";
+// Staging folders left by versions from before the rename still count as staging.
+const STAGING_TITLES = new Set([STAGING_TITLE, "Bookmark Gallery — removing…"]);
 // Smart cleanup files bookmarks into Other Bookmarks › Smart Cleanup › <category>.
 const SMART_ROOT_TITLE = "Smart Cleanup";
 const UNCATEGORIZED_TITLE = "Uncategorized";
@@ -401,7 +403,7 @@ function writeCache(url, record) {
   ogCache.set(url, record);
   noteDomainIcon(url, record);
   browser.storage.local.set({ [cacheKey(url)]: record }).catch((e) => {
-    console.warn("Bookmark Gallery: could not persist cache for", url, e);
+    console.warn("Packrat: could not persist cache for", url, e);
   });
 }
 
@@ -409,14 +411,14 @@ function clearAllCache() {
   const keys = [...ogCache.keys()].map(cacheKey);
   ogCache.clear();
   browser.storage.local.remove(keys).catch((e) => {
-    console.warn("Bookmark Gallery: could not clear cache", e);
+    console.warn("Packrat: could not clear cache", e);
   });
 }
 
 function savePrefs() {
   browser.storage.local
     .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, theme } })
-    .catch((e) => console.warn("Bookmark Gallery: could not save preferences", e));
+    .catch((e) => console.warn("Packrat: could not save preferences", e));
 }
 
 function saveTrash() {
@@ -1930,7 +1932,7 @@ function saveImageDims(src, dims) {
   dims = { ...dims, v: IMAGE_DIMS_VERSION };
   imageDims.set(src, dims);
   browser.storage.local.set({ [IMAGE_DIM_PREFIX + src]: dims }).catch((e) => {
-    console.warn("Bookmark Gallery: could not persist image size for", src, e);
+    console.warn("Packrat: could not persist image size for", src, e);
   });
 }
 
@@ -2469,7 +2471,7 @@ async function removeBookmarks(bookmarks, reason) {
     } catch (e) {
       trash.shift();
       batch = null;
-      console.warn("Bookmark Gallery: could not save trash", e);
+      console.warn("Packrat: could not save trash", e);
       showToast("Couldn't save an undo record, so nothing was removed.");
       return;
     }
@@ -2499,7 +2501,7 @@ async function removeBookmarks(bookmarks, reason) {
         const results = await Promise.allSettled(chunk.map((item) => browser.bookmarks.move(item.id, { parentId: staging })));
         results.forEach((result, k) => {
           if (result.status === "fulfilled") staged.push(chunk[k]);
-          else console.warn("Bookmark Gallery: could not remove", chunk[k].url, result.reason);
+          else console.warn("Packrat: could not remove", chunk[k].url, result.reason);
         });
         ({ size: chunkSize, best: bestRate } = tuneChunkSize(chunkSize, chunk.length / Math.max(1, performance.now() - started), bestRate));
         i += chunk.length;
@@ -2510,14 +2512,14 @@ async function removeBookmarks(bookmarks, reason) {
       }
     } finally {
       // Also on cancel: whatever was already moved is deleted (it's in the trash).
-      await flushStaging().catch((e) => console.warn("Bookmark Gallery: could not delete staging folder", e));
+      await flushStaging().catch((e) => console.warn("Packrat: could not delete staging folder", e));
     }
   } finally {
     // The trash must list exactly what was actually removed.
     if (batch && removed.length < batch.items.length) {
       batch.items = removed;
       if (removed.length === 0) trash = trash.filter((b) => b !== batch);
-      await saveTrash().catch((e) => console.warn("Bookmark Gallery: could not save trash", e));
+      await saveTrash().catch((e) => console.warn("Packrat: could not save trash", e));
     }
     removed.forEach((item) => brokenSelection.delete(item.id));
     endJob();
@@ -2586,7 +2588,7 @@ async function deleteEmptyFolders(folderIds) {
     } catch (e) {
       trash.shift();
       batch = null;
-      console.warn("Bookmark Gallery: could not save trash", e);
+      console.warn("Packrat: could not save trash", e);
       showToast("Couldn't save an undo record, so nothing was deleted.");
       return;
     }
@@ -2599,7 +2601,7 @@ async function deleteEmptyFolders(folderIds) {
         await browser.bookmarks.removeTree(id);
         deletedTops.add(id);
       } catch (e) {
-        console.warn("Bookmark Gallery: could not delete folder", id, e);
+        console.warn("Packrat: could not delete folder", id, e);
       }
       job.done += 1;
       updateJobBar();
@@ -2609,7 +2611,7 @@ async function deleteEmptyFolders(folderIds) {
     if (batch && deletedTops.size < job.total) {
       batch.items = batch.items.filter((item) => deletedTops.has(topOf.get(item.id)));
       if (batch.items.length === 0) trash = trash.filter((b) => b !== batch);
-      await saveTrash().catch((e) => console.warn("Bookmark Gallery: could not save trash", e));
+      await saveTrash().catch((e) => console.warn("Packrat: could not save trash", e));
     }
     endJob();
   }
@@ -2641,7 +2643,7 @@ async function repairBrokenSeparators() {
         await browser.bookmarks.remove(current.id);
         fixed += 1;
       } catch (e) {
-        console.warn("Bookmark Gallery: could not repair separator", node.id, e);
+        console.warn("Packrat: could not repair separator", node.id, e);
       }
       job.done += 1;
       updateJobBar();
@@ -2676,7 +2678,7 @@ async function restoreFromTrash(batchId, itemIds = null) {
   const persist = () => {
     batch.items = batch.items.filter((i) => !restored.has(i.id));
     if (batch.items.length === 0) trash = trash.filter((b) => b !== batch);
-    return Promise.all([saveTrash(), saveFolderRemap()]).catch((e) => console.warn("Bookmark Gallery: could not save trash", e));
+    return Promise.all([saveTrash(), saveFolderRemap()]).catch((e) => console.warn("Packrat: could not save trash", e));
   };
 
   try {
@@ -2706,7 +2708,7 @@ async function restoreFromTrash(batchId, itemIds = null) {
           foldersRecreated += 1;
           return folder.id;
         })().catch((e) => {
-          console.warn("Bookmark Gallery: could not recreate folder", info.title, e);
+          console.warn("Packrat: could not recreate folder", info.title, e);
           return null;
         }));
       }
@@ -2716,7 +2718,7 @@ async function restoreFromTrash(batchId, itemIds = null) {
     // A bookmark whose original id still exists was never actually removed
     // (e.g. the page closed mid-removal) — just clear it from the trash.
     // If it's stranded in a staging folder, move it back where it was.
-    const isStaging = (id) => nodes.has(id) && nodes.get(id).title === STAGING_TITLE;
+    const isStaging = (id) => nodes.has(id) && STAGING_TITLES.has(nodes.get(id).title);
     const toCreate = [];
     for (const item of wanted) {
       const node = nodes.get(item.id);
@@ -2830,7 +2832,7 @@ async function restoreFromTrash(batchId, itemIds = null) {
             restored.add(item.id);
           } catch (e) {
             failed += 1;
-            console.warn("Bookmark Gallery: could not restore", item.url, e);
+            console.warn("Packrat: could not restore", item.url, e);
           }
           job.done += 1;
           updateJobBar();
@@ -3178,7 +3180,7 @@ async function runSmartCleanup(scope) {
     } catch (e) {
       trash.shift();
       batch = null;
-      console.warn("Bookmark Gallery: could not save trash", e);
+      console.warn("Packrat: could not save trash", e);
       showToast("Couldn't save an undo record, so nothing was moved.");
       return;
     }
@@ -3196,7 +3198,7 @@ async function runSmartCleanup(scope) {
             await browser.bookmarks.move(item.id, { parentId: dest });
             moved.add(item.id);
           } catch (e) {
-            console.warn("Bookmark Gallery: could not move", item.url, e);
+            console.warn("Packrat: could not move", item.url, e);
           }
           job.done += 1;
           updateJobBar();
@@ -3210,7 +3212,7 @@ async function runSmartCleanup(scope) {
     if (batch && moved.size < batch.items.length) {
       batch.items = batch.items.filter((item) => moved.has(item.id));
       if (batch.items.length === 0) trash = trash.filter((b) => b !== batch);
-      await saveTrash().catch((e) => console.warn("Bookmark Gallery: could not save trash", e));
+      await saveTrash().catch((e) => console.warn("Packrat: could not save trash", e));
     }
     endJob();
   }
@@ -3254,7 +3256,7 @@ function getEmptyFolders() {
   // is listed; its empty subfolders go with it.
   const isEmpty = (id) => {
     const info = folderInfo.get(id);
-    return info && info.bookmarkCount === 0 && !BUILT_IN_FOLDERS.has(id) && info.name !== STAGING_TITLE;
+    return info && info.bookmarkCount === 0 && !BUILT_IN_FOLDERS.has(id) && !STAGING_TITLES.has(info.name);
   };
   return [...folderInfo.entries()]
     .filter(([id, info]) => isEmpty(id) && !isEmpty(info.parentId))
@@ -3577,7 +3579,7 @@ function fillTrashDetails(details, batch, shown) {
    A view plugin adds its own tab showing the bookmarks it matches — by
    category, domain, folder, title, or anything in the fetched page. Plugins
    live in pages/views/ and register themselves with
-   BookmarkGallery.registerView({...}); see pages/views/README.md.
+   Packrat.registerView({...}); see pages/views/README.md.
 */
 
 const views = [];             // registered plugins, in tab order
@@ -3607,7 +3609,7 @@ function registerView(def) {
   viewsById.set(id, view);
 }
 
-window.BookmarkGallery = Object.freeze({ registerView });
+window.Packrat = Object.freeze({ registerView });
 
 // What a plugin gets to work with. Records are the same objects the rest of
 // the page uses, so plugins must treat them as read-only.
@@ -3652,7 +3654,7 @@ function runViewExtractors(page) {
       const result = view.def.extract(page);
       if (result != null) (data ||= {})[view.id] = result;
     } catch (e) {
-      console.warn(`Bookmark Gallery: view "${view.id}" could not read`, page.url, e);
+      console.warn(`Packrat: view "${view.id}" could not read`, page.url, e);
     }
   }
   return data ? { extracted, views: data } : { extracted };
@@ -3677,7 +3679,7 @@ function renderView(view) {
     view.matchedUrls = new Set(list.map((b) => b.url));
     view.def.render(list, view.ctx);
   } catch (e) {
-    console.error(`Bookmark Gallery: view "${view.id}" failed to render`, e);
+    console.error(`Packrat: view "${view.id}" failed to render`, e);
   }
 }
 
@@ -3736,7 +3738,7 @@ function mountViews() {
     try {
       if (view.def.mount) view.def.mount(panel, view.ctx);
     } catch (e) {
-      console.error(`Bookmark Gallery: view "${view.id}" failed to mount`, e);
+      console.error(`Packrat: view "${view.id}" failed to mount`, e);
     }
   }
 }
@@ -3858,7 +3860,7 @@ async function detectLocalHelper({ force = false } = {}) {
       cache: "no-store",
     });
     const info = res.ok ? await res.json() : null;
-    helperInfo = info && info.app === "bookmark-gallery-helper" ? info : null;
+    helperInfo = info && info.app === "packrat-helper" ? info : null;
   } catch (e) {
     helperInfo = null; // not running — that's the normal case
   }
@@ -4136,7 +4138,7 @@ bmCardClose.addEventListener("click", closeBookmarkCard);
 bmCardOverlay.addEventListener("click", (e) => { if (e.target === bmCardOverlay) closeBookmarkCard(); });
 bmCardOpen.addEventListener("click", () => {
   if (!cardBookmark) return;
-  browser.tabs.create({ url: cardBookmark.url }).catch((e) => console.warn("Bookmark Gallery: couldn't open", e));
+  browser.tabs.create({ url: cardBookmark.url }).catch((e) => console.warn("Packrat: couldn't open", e));
 });
 bmCardAiBtn.addEventListener("click", () => { if (cardBookmark) describeSite(cardBookmark); });
 bmCardOverlay.addEventListener("keydown", (e) => {
@@ -4347,7 +4349,7 @@ trashEmptyBtn.addEventListener("click", () => {
     if (currentJob) return jobBusyMessage();
     trash = [];
     hideToast(); // its Undo would point at a batch that no longer exists
-    await saveTrash().catch((e) => console.warn("Bookmark Gallery: could not save trash", e));
+    await saveTrash().catch((e) => console.warn("Packrat: could not save trash", e));
     renderTrash();
   });
 });
@@ -4430,7 +4432,7 @@ async function init() {
     await loadStorage();
     await finishInterruptedRemoval();
   } catch (e) {
-    console.warn("Bookmark Gallery: could not load saved data", e);
+    console.warn("Packrat: could not load saved data", e);
   }
   sortSelectEl.value = sortMode;
   applyViewModeUi();

@@ -1,6 +1,6 @@
 # View plugins
 
-A view plugin adds its own tab to Bookmark Gallery, showing the bookmarks it
+A view plugin adds its own tab to Packrat, showing the bookmarks it
 picks out in whatever layout it likes. `recipes.js` is the reference example.
 
 ## Adding one
@@ -13,7 +13,7 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
 ```js
 "use strict";
 (() => {
-  BookmarkGallery.registerView({
+  Packrat.registerView({
     id: "videos",                       // lowercase; also the tab's fetch-queue source
     label: "Videos",                    // name in the Views menu
     title: "Every video bookmark",      // optional one-line description under the name

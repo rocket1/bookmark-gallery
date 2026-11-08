@@ -1,4 +1,4 @@
-# Publishing Bookmark Gallery
+# Publishing Packrat
 
 Everything needed to put a release on addons.mozilla.org (AMO) and the Chrome Web
 Store (also used by Brave and Opera; Edge Add-ons takes the same Chrome zip).
@@ -10,8 +10,8 @@ Store (also used by Brave and Opera; Edge Add-ons takes the same Chrome zip).
 2. `npm run package` — builds `dist/firefox` and `dist/chrome` (only
    `background.js`, `pages/`, `icons/` and that browser's manifest), lints the
    Firefox build with web-ext, and writes:
-   - `artifacts/bookmark-gallery-firefox-<version>.zip`
-   - `artifacts/bookmark-gallery-chrome-<version>.zip`
+   - `artifacts/packrat-firefox-<version>.zip`
+   - `artifacts/packrat-chrome-<version>.zip`
 3. Commit, tag (`git tag v<version> && git push --tags`), and upload each zip to its
    store. Optionally attach both to a GitHub Release.
 
@@ -24,7 +24,7 @@ once uploaded to AMO — never change it after the first submission.
 
 ## Store listing text
 
-**Name:** Bookmark Gallery
+**Name:** Packrat
 
 **Summary** (Chrome ≤ 132 characters, AMO ≤ 250):
 
@@ -32,7 +32,7 @@ once uploaded to AMO — never change it after the first submission.
 
 **Description:**
 
-> Bookmark Gallery turns your bookmarks into something you can actually browse.
+> Packrat turns your bookmarks into something you can actually browse.
 >
 > **Bookmarks** — every bookmark in one fast list with the page's title, description
 > and preview image. Search, filter by category, sort by date or title, or group
@@ -60,7 +60,7 @@ once uploaded to AMO — never change it after the first submission.
 > straight from the sites you bookmarked (without your cookies) and stored only
 > on your device.
 >
-> **Optional AI descriptions** — if you run the open-source Bookmark Gallery helper
+> **Optional AI descriptions** — if you run the open-source Packrat helper
 > on your own computer with your own Anthropic API key, a button can describe your
 > collection or a single bookmark. Nothing is sent unless you press it, and the
 > extension works fully without the helper.

@@ -8,7 +8,7 @@
 //   POST /v1/tasks/<name>  runs that task with the parsed JSON body
 import http from "node:http";
 
-export const APP_ID = "bookmark-gallery-helper";
+export const APP_ID = "packrat-helper";
 
 // Throw one of these from middleware or a task to answer with that status;
 // its message is shown to the user, so keep it human-readable.

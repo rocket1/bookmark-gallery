@@ -58,7 +58,7 @@ if (zip) {
     const out = build(browser);
     if (browser === "firefox") webExt("lint", "--source-dir", out);
     webExt("build", "--source-dir", out, "--artifacts-dir", join(root, "artifacts"),
-      "--filename", `bookmark-gallery-${browser}-${version}.zip`, "--overwrite-dest");
+      "--filename", `packrat-${browser}-${version}.zip`, "--overwrite-dest");
   }
 } else {
   browsers.forEach(build);

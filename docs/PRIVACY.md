@@ -1,8 +1,8 @@
-# Bookmark Gallery — Privacy Policy
+# Packrat — Privacy Policy
 
 _Last updated: October 15, 2026_
 
-Bookmark Gallery is a browser extension for Firefox and Chrome that shows your
+Packrat is a browser extension for Firefox and Chrome that shows your
 bookmarks as a visual gallery, with insights and clean-up tools. It is built so
 that **your data never leaves your browser**. There is no account, no server, no
 analytics and no tracking.

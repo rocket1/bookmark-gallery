@@ -1,4 +1,4 @@
-# Bookmark Gallery — project notes for Claude Code
+# Packrat — project notes for Claude Code
 
 A Firefox (MV2) and Chrome (MV3) WebExtension that reads all bookmarks and shows them in a
 full-tab page with tabs: Bookmarks (virtual list, grouping, sorting, search,

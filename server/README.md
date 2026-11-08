@@ -1,4 +1,4 @@
-# Bookmark Gallery helper
+# Packrat helper
 
 An optional local Node server. When it's running, the extension detects it and turns on features
 that need it. Nothing runs until you press a button.
@@ -30,7 +30,7 @@ subscription doesn't include API access.
 
 | Request | Answer |
 |---|---|
-| `GET /v1/health` | `{ app: "bookmark-gallery-helper", version, tasks: [...] }`. The extension's detection probe. |
+| `GET /v1/health` | `{ app: "packrat-helper", version, tasks: [...] }`. The extension's detection probe. |
 | `POST /v1/tasks/<name>` (JSON body) | The task's JSON result, or `{ error: { message } }` with a 4xx/5xx status. |
 
 ```sh

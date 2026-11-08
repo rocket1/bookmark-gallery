@@ -743,7 +743,7 @@
     if (!stats.childElementCount) stats.remove();
   }
 
-  BookmarkGallery.registerView({
+  Packrat.registerView({
     id: "recipes",
     label: "Recipes",
     title: "Your recipe bookmarks as recipe cards",

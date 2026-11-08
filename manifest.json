@@ -1,6 +1,6 @@
 {
   "manifest_version": 2,
-  "name": "Bookmark Gallery",
+  "name": "Packrat",
   "version": "1.1.0",
   "description": "Browse every bookmark as a virtual scrolling list, enriched with Open Graph previews (title, description, image) pulled from each site and cached locally.",
 
@@ -16,7 +16,7 @@
   },
 
   "browser_action": {
-    "default_title": "Open Bookmark Gallery",
+    "default_title": "Open Packrat",
     "default_icon": "icons/logo.svg"
   },
 
