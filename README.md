@@ -169,6 +169,21 @@ before this tab existed are re-fetched once, the first time you open it.
 This tab is a **view plugin** — see [pages/views/README.md](pages/views/README.md)
 to add your own (by category, domain, folder, or anything on the page).
 
+### Import & sync
+
+In the menu, **Import & sync** brings saved items from other apps in as ordinary
+bookmarks, in Other Bookmarks › Packrat:
+
+- **Reddit** — connect once (you register a free Reddit "installed app" and paste its
+  client ID; the page shows the redirect address to use), then **Sync now** adds any
+  newly saved posts and comments. Reddit lists your newest 1,000 saved items.
+- **Instagram / Facebook** — their APIs don't offer saved items, so request a JSON copy
+  under Accounts Center › Download your information and choose the `.zip` (or `.json`)
+  here. It's read on your computer only.
+
+It only ever adds: deleting one of these bookmarks changes nothing in the other app,
+and a deleted Reddit item isn't added back on the next sync. Each import has Undo.
+
 ### Clean up
 
 - **Smart cleanup**: files bookmarks into Other Bookmarks › Smart Cleanup ›

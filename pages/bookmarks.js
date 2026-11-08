@@ -183,6 +183,8 @@ const sortSelectEl = document.getElementById("sort-select");
 
 const tabBtnCleanup = document.getElementById("tab-btn-cleanup");
 const panelCleanup = document.getElementById("panel-cleanup");
+const panelSync = document.getElementById("panel-sync");
+const tabBtnSync = document.getElementById("tab-btn-sync");
 const dupesSummary = document.getElementById("dupes-summary");
 const dupesList = document.getElementById("dupes-list");
 const dupesRemoveAllBtn = document.getElementById("dupes-remove-all-btn");
@@ -3611,7 +3613,7 @@ function fillTrashDetails(details, batch, shown) {
 
 const views = [];             // registered plugins, in tab order
 const viewsById = new Map();  // view id -> view; the id doubles as its fetch-queue source and tab id
-const RESERVED_VIEW_IDS = new Set(["list", "insights", "images", "cleanup", "bulk"]);
+const RESERVED_VIEW_IDS = new Set(["list", "insights", "images", "cleanup", "sync", "bulk"]);
 
 function registerView(def) {
   if (!def || typeof def !== "object") throw new TypeError("registerView: expected a view definition object");
@@ -3846,6 +3848,7 @@ const tabs = [
   { id: "insights", button: tabBtnInsights, panel: panelInsights },
   { id: "images", button: tabBtnImages, panel: panelImages },
   { id: "cleanup", button: tabBtnCleanup, panel: panelCleanup },
+  { id: "sync", button: tabBtnSync, panel: panelSync },
 ];
 
 function switchTab(tab) {
@@ -3878,6 +3881,8 @@ function switchTab(tab) {
     renderImagesTab();
   } else if (tab === "cleanup") {
     renderCleanup();
+  } else if (tab === "sync") {
+    renderSyncPanel(); // pages/sync.js
   } else if (viewsById.has(tab)) {
     renderView(viewsById.get(tab));
   }
@@ -4459,6 +4464,7 @@ document.addEventListener("pointerdown", (e) => {
   }
 });
 tabBtnCleanup.addEventListener("click", () => switchTab("cleanup"));
+tabBtnSync.addEventListener("click", () => switchTab("sync"));
 
 dupesRemoveAllBtn.addEventListener("click", () => {
   const extras = findDuplicateGroups().flatMap(extrasFor);

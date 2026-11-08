@@ -62,6 +62,10 @@ once uploaded to AMO — never change it after the first submission.
 > straight from the sites you bookmarked (without your cookies) and stored only
 > on your device.
 >
+> **Import & sync** — bring your Reddit saved posts in as bookmarks (sign in with
+> Reddit; sync again any time), or import the saved items from an Instagram or
+> Facebook data download. Everything lands in one Packrat folder.
+>
 > **Optional AI descriptions** — if you run the open-source Packrat helper
 > on your own computer with your own Anthropic API key, a button can describe your
 > collection or a single bookmark. Nothing is sent unless you press it, and the
@@ -107,6 +111,9 @@ the sites' own favicons):
 - **storage** — Caches each bookmark's preview (title, description, image address)
   and the user's view settings and trash on the device, so pages aren't re-fetched
   on every visit.
+- **identity** — Only for the optional "Connect Reddit" feature: opens Reddit's own sign-in
+  page with `identity.launchWebAuthFlow` and receives the OAuth result, so the user never
+  types a Reddit password into the extension.
 - **unlimitedStorage** — The preview cache for a large collection (tens of thousands
   of bookmarks) exceeds the default 10 MB quota.
 - **Host permission `<all_urls>`** — Bookmarks can point to any website. The extension
@@ -126,6 +133,10 @@ creditworthiness or lending. The optional local helper doesn't change this: the
 extension only sends to it (on the user's own machine) when the user presses a
 button, and the helper calls Anthropic with the user's own key; the developer
 receives nothing.
+The optional Reddit sync stores a Reddit OAuth token on the device and uses it only to read
+the user's own saved items from Reddit's API, so tick **Authentication information** as well
+(handled, never transmitted to the developer). Instagram/Facebook import reads a file the user
+picks; nothing from it leaves the device.
 
 ## AMO — submission notes
 
@@ -150,6 +161,13 @@ to the sites the user bookmarked.
 > category and site counts; the second sends one bookmark's address, title,
 > description and category. The responses are shown as plain text via textContent.
 > Nothing goes to the developer.
+>
+> "Import & sync" (optional): "Connect Reddit" uses identity.launchWebAuthFlow with Reddit's
+> OAuth (scopes identity + history; the user registers their own Reddit "installed app" and
+> enters its client ID), then reads /user/<name>/saved from oauth.reddit.com and creates
+> bookmarks. The refresh token is kept in storage.local and revoked on Disconnect. The
+> Instagram/Facebook import parses a user-selected "Download your information" file (.zip read
+> in place with File.slice + DecompressionStream, or .json) locally; nothing is uploaded.
 
 **Support for Firefox for Android:** none (no bookmarks API there) — leave it unticked.
 

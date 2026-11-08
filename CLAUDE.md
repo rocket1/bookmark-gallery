@@ -266,6 +266,22 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `--menu-hint` are mixed from each theme's own `--text` / `--surface` / `--text-muted`, with ratios
   checked against every palette; light themes override the mixes. Use them for anything that pops over
   the page, and re-check if you change a palette.
+- **Import & sync** (`pages/sync.js`, classic script after `bookmarks.js` using its globals; panel
+  `#panel-sync`, menu entry `tab-btn-sync`, tab id `sync`): everything lands as real bookmarks in
+  Other Bookmarks › `Packrat` › Reddit/Instagram/Facebook saved (`addImportedBookmarks`: skips URLs
+  already bookmarked anywhere, creates one at a time under the job bar, toast Undo removes what it
+  made). **Reddit**: user registers their own "installed app" and enters its client ID (redirect URI
+  = `identity.getRedirectURL()`, differs per browser/extension id); OAuth code flow with
+  `duration=permanent`, Basic auth `clientId:` (no secret), scopes `identity history`;
+  `/user/<name>/saved` (≤ 1,000, newest first). State in `bmgallery::sync::reddit` incl. `seen`
+  fullnames, so items the user deletes are never re-added; one-way only. **Meta**: their APIs don't
+  expose saved items, so it parses "Download your information" JSON: a `.zip` read in place
+  (`zipEntries`/`zipEntryText`: central directory via `File.slice`, Zip64, `DecompressionStream
+  ("deflate-raw")`; only `*.json` paths containing "saved") or `.json` files. `parseMetaSaved` treats
+  each element of the file's top-level arrays as one item and digs out a link (prefers
+  `external_context.url`, unwraps `l.facebook.com`, drops CDN media), a name and the poster;
+  `fixMetaText` undoes Meta's Latin-1 mojibake. All requests use `credentials: "omit"`. Needs the
+  `identity` permission (both manifests). Keep `docs/PRIVACY.md` in step.
 - **Live sync**: `browser.bookmarks.on*` events trigger a debounced reload that keeps the
   list's scroll position.
 

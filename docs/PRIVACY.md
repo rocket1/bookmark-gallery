@@ -1,6 +1,6 @@
 # Packrat — Privacy Policy
 
-_Last updated: October 15, 2026_
+_Last updated: November 8, 2026_
 
 Packrat is a browser extension for Firefox and Chrome that shows your
 bookmarks as a visual gallery, with insights and clean-up tools. It is built so
@@ -33,6 +33,9 @@ Everything is kept in the browser's own extension storage on your device:
 - previews read from your bookmarked pages (title, description, image address,
   category, and recipe details for recipe pages);
 - descriptions written by the optional local helper, if you used it;
+- if you connect Reddit: your Reddit username, the sign-in token Reddit gives the extension,
+  the Reddit app ID you entered, and the IDs of saved items already brought in (so ones you
+  delete aren't added again);
 - image sizes, so the Images view can lay out quickly;
 - your view preferences;
 - a trash of bookmarks you removed through the extension, so they can be restored.
@@ -58,11 +61,30 @@ description and category to the helper. The helper then reads that page itself (
 request, like the extension's own preview check) and sends the details and the page's text to
 Anthropic's API to write a short description. Nothing is sent until you press the button.
 
+## Import & sync (optional)
+
+**Reddit.** If you choose **Connect Reddit**, you sign in on Reddit's own page and allow
+read-only access to your username and saved items (Reddit's `identity` and `history`
+permissions). The extension never sees your password. When you press **Sync now** (or right
+after connecting), it asks Reddit's official API for your saved posts and comments and adds
+any new ones as bookmarks. These requests go straight from your browser to Reddit, carrying
+only that sign-in token (no cookies). The token stays in the extension's storage on your
+device; **Disconnect** deletes it and asks Reddit to revoke it. Reddit's privacy policy applies
+to your Reddit account.
+
+**Instagram and Facebook.** These services don't let other apps read your saved items, so
+the extension doesn't connect to them at all. Instead you can choose a copy of your data that
+you downloaded from Meta ("Download your information"). The file is read in your browser,
+only its saved-items lists are used, and nothing from it is uploaded anywhere.
+
+Imported items become ordinary bookmarks in Other Bookmarks › Packrat. Nothing is ever
+changed, unsaved or posted on Reddit, Instagram or Facebook.
+
 ## What the extension changes
 
 It only changes your bookmarks when you ask it to: removing duplicates or broken
-links, deleting empty folders, reorganising with Smart cleanup, or restoring from
-its trash. Every change is recorded so it can be undone.
+links, deleting empty folders, reorganising with Smart cleanup, restoring from
+its trash, or adding items with Import & sync. Every change can be undone.
 
 ## What is shared
 
@@ -70,7 +92,7 @@ Nothing. The developer receives no data of any kind. No data is sold, shared wit
 third parties, or used for advertising, profiling or any purpose other than the
 features described above. The only network requests are the ones described in
 "What the extension reads", and they go to the websites you bookmarked, plus the
-local-only helper check described above.
+local-only helper check described above, plus Reddit's API if you connect Reddit.
 
 ## Permissions
 
@@ -78,6 +100,7 @@ local-only helper check described above.
 |---|---|
 | Bookmarks | Read your bookmarks to show them; change them only when you use a clean-up action. |
 | Storage / unlimited storage | Keep the preview cache on your device. Large collections need more than the default 10 MB (Chrome). |
+| Identity | Open Reddit's sign-in page in a window and receive the result, if you connect Reddit. Not used otherwise. |
 | Access to all websites | Bookmarks can point at any site, so the extension needs to be allowed to request any of them to read its preview and check whether it still works. |
 
 ## Changes and contact

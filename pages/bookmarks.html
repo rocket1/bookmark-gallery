@@ -38,6 +38,7 @@
           <div id="views-end" class="menu-sep" role="separator"></div>
           <button id="tab-btn-insights" class="views-item" role="menuitemradio" aria-checked="false" data-hint="Charts and numbers about your collection">Insights</button>
           <button id="tab-btn-cleanup" class="views-item" role="menuitemradio" aria-checked="false" data-hint="Duplicates, broken links, empty folders, trash">Clean up</button>
+          <button id="tab-btn-sync" class="views-item" role="menuitemradio" aria-checked="false" data-hint="Bring in saved items from Reddit, Instagram, Facebook">Import &amp; sync</button>
           <div class="menu-sep" role="separator"></div>
           <!-- Options are filled from THEMES in bookmarks.js. -->
           <label class="menu-theme">
@@ -256,6 +257,69 @@
     </p>
   </section>
 
+  <!-- ===================== IMPORT & SYNC (pages/sync.js) ===================== -->
+  <section id="panel-sync" class="tab-panel" hidden>
+    <div class="cleanup-section">
+      <h2 class="sync-title">Import &amp; sync</h2>
+      <p class="cleanup-sub">
+        Saved items from other apps become ordinary bookmarks in Other Bookmarks › Packrat, so every
+        view, Insights and Clean up work on them. It only ever adds: removing one of these bookmarks
+        never changes anything in the other app, and a removed item isn't added again.
+      </p>
+    </div>
+
+    <div class="cleanup-section sync-card">
+      <div class="cleanup-head">
+        <div>
+          <h2>Reddit saved posts and comments</h2>
+          <p id="reddit-status" class="cleanup-sub"></p>
+        </div>
+        <div class="sync-actions">
+          <button id="reddit-connect-btn" class="btn btn-secondary" hidden>Connect Reddit</button>
+          <button id="reddit-sync-btn" class="btn btn-secondary" hidden>Sync now</button>
+          <button id="reddit-disconnect-btn" class="btn btn-ghost btn-small" hidden>Disconnect</button>
+        </div>
+      </div>
+      <!-- Reddit sign-in needs an app registration (free); shown until a client ID is saved. -->
+      <div id="reddit-setup" class="sync-setup" hidden>
+        <p>Reddit signs you in through an "app" you register once (it's free and takes a minute):</p>
+        <ol>
+          <li>Open <a href="https://www.reddit.com/prefs/apps" target="_blank" rel="noopener noreferrer">reddit.com/prefs/apps</a>
+            and choose <strong>create another app…</strong></li>
+          <li>Pick <strong>installed app</strong>, give it any name, and set the <strong>redirect uri</strong> to:
+            <span class="sync-copy-row"><code id="reddit-redirect"></code>
+            <button id="reddit-redirect-copy" class="btn btn-ghost btn-small" type="button">Copy</button></span></li>
+          <li>Paste the app's client ID (the code under its name) here:</li>
+        </ol>
+        <div class="sync-copy-row">
+          <input id="reddit-client-id" class="sync-input" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID">
+          <button id="reddit-client-save" class="btn btn-secondary" type="button">Save</button>
+        </div>
+      </div>
+      <button id="reddit-change-app" class="link-btn" type="button" hidden>Use a different Reddit app</button>
+    </div>
+
+    <div class="cleanup-section sync-card">
+      <div class="cleanup-head">
+        <div>
+          <h2>Instagram and Facebook saved items</h2>
+          <p class="cleanup-sub">
+            Instagram and Facebook don't let other apps read your saved items, but you can download them.
+            In either app, open <strong>Accounts Center › Your information and permissions › Download your information</strong>,
+            choose <strong>JSON</strong> as the format and only <strong>Saved</strong> (Instagram) or
+            <strong>Saved items and collections</strong> (Facebook) to keep it small. When the file arrives,
+            choose it here. It's read on this computer; nothing is uploaded.
+          </p>
+          <p id="meta-status" class="cleanup-sub sync-result" aria-live="polite"></p>
+        </div>
+        <label class="btn btn-secondary sync-file-btn">
+          Choose export…
+          <input id="meta-file" type="file" multiple accept=".zip,.json,application/zip,application/json">
+        </label>
+      </div>
+    </div>
+  </section>
+
   <!-- ===================== TAB 4: CLEAN UP ===================== -->
   <section id="panel-cleanup" class="tab-panel" hidden>
 
@@ -389,6 +453,7 @@
   </div>
 
   <script src="bookmarks.js"></script>
+  <script src="sync.js"></script>
   <!-- View plugins: each registers its own tab (see views/README.md). -->
   <script src="views/videos.js"></script>
   <script src="views/recipes.js"></script>

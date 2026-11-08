@@ -2038,3 +2038,141 @@ label.cleanup-item:hover {
 .toast-close:hover {
   color: var(--text);
 }
+
+/* ---------- Import & sync (pages/sync.js) ---------- */
+
+#panel-sync {
+  display: block;
+  overflow-y: auto;
+  padding: 24px;
+}
+
+#panel-sync[hidden] {
+  display: none;
+}
+
+.sync-title {
+  font-size: 18px;
+  margin: 0 0 6px;
+}
+
+.sync-card {
+  max-width: 920px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.sync-card .cleanup-head {
+  margin-bottom: 0;
+}
+
+.sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-setup {
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.sync-setup p {
+  margin: 0 0 6px;
+}
+
+.sync-setup ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+.sync-setup li {
+  margin-bottom: 6px;
+}
+
+.sync-setup a {
+  color: var(--accent);
+}
+
+.sync-copy-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sync-setup code {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.sync-input {
+  width: min(320px, 100%);
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sync-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* Plain-text button ("Use a different Reddit app"). */
+.link-btn {
+  margin-top: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.link-btn[hidden] {
+  display: none;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+/* The file input lives inside its label; the label is the visible button. */
+.sync-file-btn {
+  position: relative;
+}
+
+.sync-file-btn input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sync-file-btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sync-result:empty {
+  display: none;
+}
+
+.sync-result {
+  margin-top: 8px;
+  color: var(--text);
+}
