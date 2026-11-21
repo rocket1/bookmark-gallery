@@ -2,7 +2,7 @@
   "name": "packrat-helper",
   "version": "0.1.0",
   "private": true,
-  "description": "Optional local server the Packrat extension can hand work to (e.g. AI summaries).",
+  "description": "Optional local server the PackRat extension can hand work to (e.g. AI summaries).",
   "type": "module",
   "engines": { "node": ">=22.9" },
   "scripts": {

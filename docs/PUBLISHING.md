@@ -1,4 +1,4 @@
-# Publishing Packrat
+# Publishing PackRat
 
 Everything needed to put a release on addons.mozilla.org (AMO) and the Chrome Web
 Store (also used by Brave and Opera; Edge Add-ons takes the same Chrome zip).
@@ -24,7 +24,7 @@ once uploaded to AMO — never change it after the first submission.
 
 ## Store listing text
 
-**Name:** Packrat
+**Name:** PackRat
 
 **Summary** (Chrome ≤ 132 characters, AMO ≤ 250):
 
@@ -32,7 +32,7 @@ once uploaded to AMO — never change it after the first submission.
 
 **Description:**
 
-> Packrat turns your bookmarks into something you can actually browse.
+> PackRat turns your bookmarks into something you can actually browse.
 >
 > **Bookmarks** — every bookmark in one fast list with the page's title, description
 > and preview image. Search, filter by category, sort by date or title, or group
@@ -64,9 +64,9 @@ once uploaded to AMO — never change it after the first submission.
 >
 > **Import & sync** — bring your Reddit saved posts in as bookmarks (sign in with
 > Reddit; sync again any time), or import the saved items from an Instagram or
-> Facebook data download. Everything lands in one Packrat folder.
+> Facebook data download. Everything lands in one PackRat folder.
 >
-> **Optional AI descriptions** — if you run the open-source Packrat helper
+> **Optional AI descriptions** — if you run the open-source PackRat helper
 > on your own computer with your own Anthropic API key, a button can describe your
 > collection or a single bookmark. Nothing is sent unless you press it, and the
 > extension works fully without the helper.

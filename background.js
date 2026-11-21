@@ -1,4 +1,4 @@
-// Opens the Packrat page when the toolbar button is clicked.
+// Opens the PackRat page when the toolbar button is clicked.
 // If it's already open in a tab, just focus that tab instead of opening a duplicate.
 
 // Firefox runs this as an MV2 background script (browser.browserAction);

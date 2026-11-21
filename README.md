@@ -1,11 +1,11 @@
-# Packrat — Firefox extension
+# PackRat — bookmark browser for Firefox and Chrome
 
-Reads every bookmark in your Firefox bookmarks (all folders) and shows them
+Reads every bookmark in your browser (all folders) and shows them
 as a virtual scrolling list enriched with Open Graph data (title,
 description, image) pulled from each page. Results are cached in
 `browser.storage.local` so re-opening the page is instant instead of
 re-fetching everything. It can also find duplicate and broken bookmarks and
-remove them from Firefox, with undo.
+remove them, with undo.
 
 ## Load it in Firefox (temporary install, for testing)
 
@@ -14,7 +14,7 @@ remove them from Firefox, with undo.
 3. Click **"Load Temporary Add-on…"**.
 4. Select the `manifest.json` file inside the unzipped folder.
 5. Click the extension's toolbar icon (pin it via the puzzle-piece
-   "Extensions" menu if you don't see it) to open the Packrat tab.
+   "Extensions" menu if you don't see it) to open the PackRat tab.
 
 Already loaded it before? Find it in the `about:debugging` list and click
 **Reload** instead of removing and re-adding it.
@@ -85,7 +85,10 @@ throwaway empty profile instead.
 - Each row shows a thumbnail, title, site name, and description pulled
   from the page's Open Graph tags, with a status pill (Cached / Loading /
   Failed / N/A), a ↻ button to re-fetch just that one row, and a 🗑 button
-  to remove the bookmark (undoable — see Clean up).
+  to remove the bookmark (undoable — see Clean up). Clicking a row opens the site;
+  the small **info** button after the title (shown on hover or focus) opens a details
+  card instead: preview image, description, address, folder, date added,
+  category, link status, and — if the local helper is running — an AI description.
 - **"Refresh previews"** (click twice to confirm) forgets every saved preview and
   re-fetches each one as its row scrolls into view.
 
@@ -114,7 +117,7 @@ the top 10 entries with counts and percentages:
 
 Because checking every bookmark could mean hundreds of network requests,
 Insights only reflects bookmarks that have been fetched already (from
-scrolling through Tab 1, or previous sessions). The header shows progress on
+scrolling through the Bookmarks list, or previous sessions). The header shows progress on
 every tab ("Checked 5,832 of 30,300") with a single button: **"Check
 remaining"** fetches the rest, then becomes **"Pause"** / **"Resume"**, and
 the check keeps running while you use the other tabs. It uses the same host-throttled,
@@ -128,6 +131,10 @@ what you're looking at: **Bookmarks** (the list above, the default; clicking the
 logo always comes back here), **Images**, **Videos** and **Recipes**, then
 **Insights** and **Clean up**, then the **Theme** picker. Arrow keys move through
 it, Esc closes it.
+
+- **Themes**: seven dark (Midnight, Ocean, Forest, Plum, Ember, Mocha, High contrast),
+  four light (Daylight, Paper, Mint, Rose), or **Match system** to follow your OS
+  setting. Charts recolor with the theme, and the choice is remembered.
 
 - **Videos**: a card grid of bookmarks on video sites (YouTube, Vimeo, Twitch, …),
   pages that say they're a video, and links straight to video files. Thumbnails come
@@ -172,7 +179,7 @@ to add your own (by category, domain, folder, or anything on the page).
 ### Import & sync
 
 In the menu, **Import & sync** brings saved items from other apps in as ordinary
-bookmarks, in Other Bookmarks › Packrat:
+bookmarks, in Other Bookmarks › PackRat:
 
 - **Reddit** — connect once (you register a free Reddit "installed app" and paste its
   client ID; the page shows the redirect address to use), then **Sync now** adds any
@@ -280,10 +287,20 @@ triggering this in the first place.
 - Re-sort "Failed first" live as checks finish.
 - Export / import the preview cache and trash.
 
+## Optional: AI descriptions (local helper)
+
+`server/` holds a small local Node server you can run yourself with your own
+Anthropic API key. When it's running, PackRat detects it and adds two buttons:
+**"Describe my bookmarks"** in Insights (sends only category and site counts —
+no addresses or titles) and **"Describe with AI"** on a bookmark's details card
+(sends that one bookmark's address, title, description and category). Nothing is
+sent until you press one. Without the helper those buttons simply don't appear.
+It isn't part of the store builds; setup is in [server/README.md](server/README.md).
+
 ## Contributing a view
 
-Views (Images, Recipes, …) are plugins in `pages/views/`. To add one — videos,
-articles, anything you can pick out by category, site, folder or page data —
+Views (Videos, Recipes, …) are plugins in `pages/views/`. To add one — articles,
+podcasts, anything you can pick out by category, site, folder or page data —
 follow [pages/views/README.md](pages/views/README.md) and open a pull request.
 Browser stores don't allow extensions to load code from outside the package, so
 new views ship with the next release rather than as separate downloads.
@@ -300,7 +317,8 @@ notes for both stores are in [docs/PUBLISHING.md](docs/PUBLISHING.md).
 ## Privacy
 
 No account, no server, no analytics: bookmarks and previews stay on your device,
-and the only network requests go to the sites you bookmarked. Full policy:
+and the only network requests go to the sites you bookmarked — plus, only if you
+use them, Reddit (Import & sync) and the optional helper on your own computer. Full policy:
 [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## License

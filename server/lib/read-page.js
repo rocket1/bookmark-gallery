@@ -15,7 +15,7 @@ export async function readPage(url) {
       redirect: "follow",
       signal: AbortSignal.timeout(TIMEOUT_MS),
       // An honest client name; no spoofed browser user agent.
-      headers: { "User-Agent": "PackratHelper/0.1", Accept: "text/html,text/plain;q=0.9,*/*;q=0.5" },
+      headers: { "User-Agent": "PackRatHelper/0.1", Accept: "text/html,text/plain;q=0.9,*/*;q=0.5" },
     });
   } catch {
     return null;

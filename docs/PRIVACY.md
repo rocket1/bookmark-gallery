@@ -1,8 +1,8 @@
-# Packrat — Privacy Policy
+# PackRat — Privacy Policy
 
 _Last updated: November 8, 2026_
 
-Packrat is a browser extension for Firefox and Chrome that shows your
+PackRat is a browser extension for Firefox and Chrome that shows your
 bookmarks as a visual gallery, with insights and clean-up tools. It is built so
 that **your data never leaves your browser**. There is no account, no server, no
 analytics and no tracking.
@@ -77,7 +77,7 @@ the extension doesn't connect to them at all. Instead you can choose a copy of y
 you downloaded from Meta ("Download your information"). The file is read in your browser,
 only its saved-items lists are used, and nothing from it is uploaded anywhere.
 
-Imported items become ordinary bookmarks in Other Bookmarks › Packrat. Nothing is ever
+Imported items become ordinary bookmarks in Other Bookmarks › PackRat. Nothing is ever
 changed, unsaved or posted on Reddit, Instagram or Facebook.
 
 ## What the extension changes

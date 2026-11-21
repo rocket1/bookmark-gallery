@@ -1,4 +1,4 @@
-// Packrat helper — an optional local server the extension detects
+// PackRat helper — an optional local server the extension detects
 // (GET /v1/health) and hands work to (POST /v1/tasks/<name>).
 //
 //   cd server && npm install && npm start
@@ -28,7 +28,7 @@ const app = createApp({ version })
   .task("describe-site", describeSite);
 
 await app.listen(PORT, HOST);
-console.log(`Packrat helper listening on http://${HOST}:${PORT}`);
+console.log(`PackRat helper listening on http://${HOST}:${PORT}`);
 console.log(`Tasks: ${[...app.tasks.keys()].join(", ")}`);
 if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
   console.log("Note: ANTHROPIC_API_KEY isn't set. AI tasks will fail unless an `ant auth login` profile exists.");

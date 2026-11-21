@@ -1,4 +1,4 @@
-# Packrat — project notes for Claude Code
+# PackRat — project notes for Claude Code
 
 A Firefox (MV2) and Chrome (MV3) WebExtension that reads all bookmarks and shows them in a
 full-tab page with tabs: Bookmarks (virtual list, grouping, sorting, search,
@@ -20,10 +20,10 @@ links, restorable trash).
   storage), `docs/PUBLISHING.md` (release steps, listing text, permission justifications).
 - Firefox add-on ID `bookmark-gallery@rocket1.github.io` is permanent once on AMO; min
   Firefox 140 (needed for `data_collection_permissions`, which AMO requires).
-- **Name**: the product was renamed from "Bookmark Gallery" to **Packrat** before its first store
+- **Name**: the product was renamed from "Bookmark Gallery" to **PackRat** (written with a capital R in all UI and docs; the JS global stays `window.Packrat`) before its first store
   release. Deliberately unchanged: the add-on ID, the `bmgallery::` storage keys (renaming them
   would orphan everyone's cache, prefs and trash), and the GitHub repo URLs. `STAGING_TITLES`
-  still recognises the old staging-folder title.
+  still recognises the old staging-folder titles ("Bookmark Gallery — removing…", "Packrat — removing…"); the sync root folder is found case-insensitively.
 - `icons/logo.svg` — app logo (a simple front-facing rat head; header, favicon, toolbar button, add-on icon);
   `icons/png/logo-{16,32,48,128}.png` are renders of it for Chrome (re-render if the SVG changes).
 - `background.js` — toolbar button opens (or focuses) `pages/bookmarks.html`. Runs as an MV2
@@ -268,7 +268,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   the page, and re-check if you change a palette.
 - **Import & sync** (`pages/sync.js`, classic script after `bookmarks.js` using its globals; panel
   `#panel-sync`, menu entry `tab-btn-sync`, tab id `sync`): everything lands as real bookmarks in
-  Other Bookmarks › `Packrat` › Reddit/Instagram/Facebook saved (`addImportedBookmarks`: skips URLs
+  Other Bookmarks › `PackRat` › Reddit/Instagram/Facebook saved (`addImportedBookmarks`: skips URLs
   already bookmarked anywhere, creates one at a time under the job bar, toast Undo removes what it
   made). **Reddit**: user registers their own "installed app" and enters its client ID (redirect URI
   = `identity.getRedirectURL()`, differs per browser/extension id); OAuth code flow with
