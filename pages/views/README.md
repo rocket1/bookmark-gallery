@@ -1,6 +1,6 @@
 # View plugins
 
-A view plugin adds its own tab to PackRat, showing the bookmarks it
+A view plugin adds its own tab to Packrat, showing the bookmarks it
 picks out in whatever layout it likes. `recipes.js` is the reference example.
 
 ## Adding one

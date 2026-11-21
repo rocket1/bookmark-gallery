@@ -1,4 +1,4 @@
-# PackRat helper
+# Packrat helper
 
 An optional local Node server. When it's running, the extension detects it and turns on features
 that need it. Nothing runs until you press a button.

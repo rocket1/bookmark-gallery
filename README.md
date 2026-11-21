@@ -1,4 +1,4 @@
-# PackRat — bookmark browser for Firefox and Chrome
+# Packrat — bookmark browser for Firefox and Chrome
 
 Reads every bookmark in your browser (all folders) and shows them
 as a virtual scrolling list enriched with Open Graph data (title,
@@ -14,7 +14,7 @@ remove them, with undo.
 3. Click **"Load Temporary Add-on…"**.
 4. Select the `manifest.json` file inside the unzipped folder.
 5. Click the extension's toolbar icon (pin it via the puzzle-piece
-   "Extensions" menu if you don't see it) to open the PackRat tab.
+   "Extensions" menu if you don't see it) to open the Packrat tab.
 
 Already loaded it before? Find it in the `about:debugging` list and click
 **Reload** instead of removing and re-adding it.
@@ -179,7 +179,7 @@ to add your own (by category, domain, folder, or anything on the page).
 ### Import & sync
 
 In the menu, **Import & sync** brings saved items from other apps in as ordinary
-bookmarks, in Other Bookmarks › PackRat:
+bookmarks, in Other Bookmarks › Packrat:
 
 - **Reddit** — connect once (you register a free Reddit "installed app" and paste its
   client ID; the page shows the redirect address to use), then **Sync now** adds any
@@ -290,7 +290,7 @@ triggering this in the first place.
 ## Optional: AI descriptions (local helper)
 
 `server/` holds a small local Node server you can run yourself with your own
-Anthropic API key. When it's running, PackRat detects it and adds two buttons:
+Anthropic API key. When it's running, Packrat detects it and adds two buttons:
 **"Describe my bookmarks"** in Insights (sends only category and site counts —
 no addresses or titles) and **"Describe with AI"** on a bookmark's details card
 (sends that one bookmark's address, title, description and category). Nothing is

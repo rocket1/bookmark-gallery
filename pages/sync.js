@@ -4,7 +4,7 @@
    Import & sync (the "Import & sync" menu entry, #panel-sync)
    ============================================================
    Brings saved items from other apps in as ordinary bookmarks, under
-   Other Bookmarks › PackRat › <source>. Loaded after bookmarks.js and uses
+   Other Bookmarks › Packrat › <source>. Loaded after bookmarks.js and uses
    its globals (browser, allBookmarks, startJob, showToast, …).
 
    - Reddit: OAuth ("installed app", code flow with a permanent refresh token)
@@ -19,7 +19,7 @@
    OAuth token only. Titles from exports and Reddit go in via bookmarks.create only.
 */
 
-const SYNC_ROOT_TITLE = "PackRat";
+const SYNC_ROOT_TITLE = "Packrat";
 const SYNC_FOLDERS = { reddit: "Reddit saved", instagram: "Instagram saved", facebook: "Facebook saved" };
 const REDDIT_STATE_KEY = "bmgallery::sync::reddit"; // { clientId, username, refreshToken, lastSync, seen: [fullname] }
 const REDDIT_SCOPES = "identity history";
@@ -80,7 +80,7 @@ async function renderSyncPanel() {
       `(Reddit only lists your newest 1,000 saved items).`;
   } else if (s.clientId) {
     syncEls.redditStatus.textContent =
-      "Ready to connect. You'll sign in on Reddit's own page; PackRat gets read-only access to your saved items and username.";
+      "Ready to connect. You'll sign in on Reddit's own page; Packrat gets read-only access to your saved items and username.";
   } else {
     syncEls.redditStatus.textContent = "Not set up yet.";
   }
@@ -124,7 +124,7 @@ async function runSyncTask(task) {
   try {
     await task();
   } catch (e) {
-    console.warn("PackRat: Reddit", e);
+    console.warn("Packrat: Reddit", e);
     showToast(e.userMessage || `Reddit: ${e.message || e}`);
   } finally {
     syncBusy = false;
@@ -284,7 +284,7 @@ async function addImportedBookmarks(source, items, { atTop = false, label = "Imp
   const folderIds = [];
   const ensure = async (parentId, title) => {
     const children = await browser.bookmarks.getChildren(parentId);
-    const found = children.find((c) => !c.url && c.type !== "separator" && c.title.toLowerCase() === title.toLowerCase()); // also finds a folder made as "Packrat"
+    const found = children.find((c) => !c.url && c.type !== "separator" && c.title.toLowerCase() === title.toLowerCase()); // also finds a folder made as "PackRat"
     if (found) return found.id;
     const folder = await browser.bookmarks.create({ parentId, title });
     folderIds.push(folder.id);
@@ -308,7 +308,7 @@ async function addImportedBookmarks(source, items, { atTop = false, label = "Imp
         });
         created.push(node.id);
       } catch (e) {
-        console.warn("PackRat: could not add", item.url, e);
+        console.warn("Packrat: could not add", item.url, e);
       }
       job.done += 1;
       updateJobBar();
@@ -385,7 +385,7 @@ syncEls.metaFile.addEventListener("change", async () => {
     syncEls.metaStatus.textContent = `Found ${parts.join(" and ")} saved items.`;
     finishImportToast(createdAll, "from the export", total);
   } catch (e) {
-    console.warn("PackRat: import", e);
+    console.warn("Packrat: import", e);
     syncEls.metaStatus.textContent = e.userMessage || `Couldn't read that file: ${e.message || e}`;
   }
 });
