@@ -20,10 +20,10 @@ links, restorable trash).
   storage), `docs/PUBLISHING.md` (release steps, listing text, permission justifications).
 - Firefox add-on ID `bookmark-gallery@rocket1.github.io` is permanent once on AMO; min
   Firefox 140 (needed for `data_collection_permissions`, which AMO requires).
-- **Name**: the product was renamed from "Bookmark Gallery" to **Packrat** (lowercase r; it was briefly written "PackRat") before its first store
+- **Name**: the product was renamed from "Bookmark Gallery" to **Packrat** before its first store
   release. Deliberately unchanged: the add-on ID, the `bmgallery::` storage keys (renaming them
   would orphan everyone's cache, prefs and trash), and the GitHub repo URLs. `STAGING_TITLES`
-  still recognises the old staging-folder titles ("Bookmark Gallery — removing…", "PackRat — removing…"); the sync root folder is found case-insensitively.
+  still recognises the old staging-folder title ("Bookmark Gallery — removing…"); the sync root folder is found case-insensitively.
 - `icons/logo.svg` — app logo (a simple front-facing rat head; header, favicon, toolbar button, add-on icon);
   `icons/png/logo-{16,32,48,128}.png` are renders of it for Chrome (re-render if the SVG changes).
 - `background.js` — toolbar button opens (or focuses) `pages/bookmarks.html`. Runs as an MV2

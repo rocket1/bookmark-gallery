@@ -30,7 +30,7 @@ const FOLDER_REMAP_KEY = "bmgallery::folderRemap"; // deleted folder id -> id of
 // that folder in one call — see removeBookmarks for why.
 const STAGING_TITLE = "Packrat — removing…";
 // Staging folders left under earlier names still count as staging.
-const STAGING_TITLES = new Set([STAGING_TITLE, "PackRat — removing…", "Bookmark Gallery — removing…"]);
+const STAGING_TITLES = new Set([STAGING_TITLE, "Bookmark Gallery — removing…"]);
 // Smart cleanup files bookmarks into Other Bookmarks › Smart Cleanup › <category>.
 const SMART_ROOT_TITLE = "Smart Cleanup";
 const UNCATEGORIZED_TITLE = "Uncategorized";

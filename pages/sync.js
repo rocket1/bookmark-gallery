@@ -284,7 +284,7 @@ async function addImportedBookmarks(source, items, { atTop = false, label = "Imp
   const folderIds = [];
   const ensure = async (parentId, title) => {
     const children = await browser.bookmarks.getChildren(parentId);
-    const found = children.find((c) => !c.url && c.type !== "separator" && c.title.toLowerCase() === title.toLowerCase()); // also finds a folder made as "PackRat"
+    const found = children.find((c) => !c.url && c.type !== "separator" && c.title.toLowerCase() === title.toLowerCase());
     if (found) return found.id;
     const folder = await browser.bookmarks.create({ parentId, title });
     folderIds.push(folder.id);
