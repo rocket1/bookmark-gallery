@@ -39,6 +39,8 @@ Everything is kept in the browser's own extension storage on your device:
   the Reddit app ID you entered, and the IDs of saved items already brought in (so ones you
   delete aren't added again);
 - image sizes, so the Images view can lay out quickly;
+- if you use the optional helper: the AI model and effort you picked for it, and how many tokens
+  its answers used (per model and per task), so Insights can show them;
 - counts of the requests the extension makes (how many, how much data and how long they took,
   by type, per day and for the busiest sites), so Insights can show its network use; "Reset"
   there clears them;

@@ -88,7 +88,8 @@ throwaway empty profile instead.
   three icons on the right: **?** opens a details card, ↻ re-fetches just that one
   row, and the trash can removes the bookmark (undoable — see Clean up). The details
   card shows the preview image, description, address, folder, date added, link status,
-  tags, and — if the local helper is running — an AI analysis.
+  tags, and — if the local helper is running — an AI analysis. It has the same re-fetch
+  and trash buttons.
 - **Tags**: a bookmark can have several. Some are automatic: the type of page
   (recipes, articles, video, images, music, social media, shopping, code, reference,
   forum, blog; see "How automatic tags work") and the kind of file (pdf, local file);
@@ -113,6 +114,11 @@ duplicate copies, dead links (of those checked), when you started bookmarking
 - **Why links fail** — every failed check grouped by reason.
 - **Biggest folders** — the ten folders holding the most bookmarks.
 - **When you bookmark** — a day-of-week × hour-of-day heatmap.
+
+Every block on the page is a widget: hover one for a handle to drag it somewhere else (or
+focus the handle and use the arrow keys) and a × to close it. The ⚙ button at the top lists
+them all with a checkbox, to turn closed ones back on or reset the layout. The layout is
+remembered.
 
 Hover (or tab to) any bar or cell for its exact value; every chart also has a
 "Show as table" view. **Top tags** counts the bookmarks with each of the 15 most
@@ -316,7 +322,9 @@ no addresses or titles) and **"Analyze with AI"** on a bookmark's details card
 the names of the tags you've added). The analysis is a summary, what kind of page it is
 and who it's for, key points, and topic tags, which are added to the bookmark (remove any
 you don't want; it won't add those back). Nothing is
-sent until you press one. Without the helper those buttons simply don't appear.
+sent until you press one. The **AI** widget in Insights picks the model and effort the helper
+uses (from the models your API key can use) and adds up the tokens each request used, by
+model and by task. Without the helper those buttons simply don't appear.
 It isn't part of the store builds; setup is in [server/README.md](server/README.md).
 
 ## Contributing a view

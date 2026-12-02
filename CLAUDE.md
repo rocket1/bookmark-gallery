@@ -61,7 +61,10 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   - `bmgallery::prefs` — `{ viewMode, expandedDomains, expandedFolders, sortMode, tagMatch, theme }`.
   - `bmgallery::trash` — removed-bookmark batches (see below).
   - `bmgallery::tags::<url>` — `{ tags, removed, ai? }`, Packrat's own tags (see "Tags").
-  - `bmgallery::netstats` — request counts for Insights › Network use (see there). Entries under
+  - `bmgallery::netstats` — request counts for Insights › Network use (see there).
+  - `bmgallery::aistats` — token usage of the helper's AI tasks (Insights › AI).
+  - Prefs also hold `tagMatch`, `aiModel` / `aiEffort` ("" = the helper's default) and `insightsLayout`
+    (`{ order, hidden }` widget ids). Entries under
     `bmgallery::labels::` (an unreleased build) are moved over by `loadStorage()`.
   - Old `localStorage` cache entries are migrated once by `migrateLocalStorageCache()`.
 - **Fetch queue** (`enqueueFetch` / `pumpQueue`): max 4 concurrent, max 1 per hostname
@@ -217,6 +220,23 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   steps validated against the card surface, as theme tokens (`CHART_BLUE`, `CHART_ORANGE`, `HEAT_RAMP` → `--chart-*` / `--heat-*`) —
   one hue per chart, never cycled. Marks carry `data-tip-value`/`data-tip-label` for the one
   shared `#chart-tooltip` (hover + focus); each chart has a "Show as table" twin.
+- **Insights widgets**: every child of `#insights-grid` with `data-widget` (id) and `data-title` (its name in ⚙)
+  is a widget. `setupWidgets()` adds `.widget-tools` (drag handle + close; shown on hover or keyboard focus).
+  Only the handle starts a drag (it sets `draggable` on pointerdown); `dragover` on the grid moves the widget
+  live before/after the one under the pointer (top/bottom half for `.chart-card-wide`, else left/right). The
+  handle's arrow keys move it too, announced in `#insights-live` (absolutely positioned, so `#panel-insights` must stay
+  `position: relative`: otherwise it sits at the widgets' bottom in page coordinates and the whole page scrolls). × adds `.widget-off` (toast Undo); `[hidden]` is
+  kept for "not available" (the AI widgets until the helper has been seen), and those aren't listed in ⚙
+  (`#insights-settings`, checkboxes + Reset layout). `applyInsightsLayout()` (in `init`) restores
+  `prefs.insightsLayout`, slotting widgets new since it was saved in at their default place
+  (`WIDGET_DEFAULT_ORDER`). The grid is a wrapping flex row, not CSS grid: cards stretch to fill their row, so
+  moving or closing one never leaves a hole and the visual order is the DOM order. New Insights blocks must be
+  widgets.
+- **Insights › AI** (`#ai-usage-card`, `renderAiWidget`, called from `renderHelperViews`): model and effort selects
+  filled from the helper's `ai-info` task (`loadAiInfo`, cached 10 min: the Anthropic Models API's list, with each
+  model's effort levels; a model with none gets "Not adjustable"). `aiHeaders()` sends the picks as
+  `X-Packrat-Model` / `X-Packrat-Effort` with every AI task; the server validates them and drops an effort the
+  model doesn't take. `recordAiUsage()` adds each answer's `usage` to `aiStats` (total, by model, by task, last).
 - **Network use** (Insights, `renderNetwork`, `netStats`): every request is counted on this device. Packrat's
   own fetches go through `trackRequest(kind, url)` → `done(outcome, bytes)` (page checks in
   `fetchOpenGraphData` read the body as an `arrayBuffer` to measure it; image probes count streamed bytes) or
@@ -292,7 +312,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   not `:focus-within`, since closing the card refocuses ? and they'd stick after a mouse click — always on touch screens, and
   keeping its space while hidden so titles don't re-wrap) opens a details
   dialog (image, description, folder, dates, status, tags, AI analysis). A fetch completing
-  for the shown bookmark re-renders the card.
+  for the shown bookmark re-renders the card. Its re-fetch and remove icons (`#bm-card-tools`, made with
+  `rowActionButton`) work like the row's; re-fetch spins (`.is-busy`) while queued or loading.
 - **Tags** (Packrat's own; extensions can't read or set Firefox tags; they replaced categories): `tagsOf(b)` =
   automatic tags (`autoTagsOf`: the page type via `TYPE_TAGS`, "Other" → none, plus `kindTagsOf`) then added
   ones (`addedTags`, typed in the card or from the AI). Added tags and hidden automatic ones are stored per URL

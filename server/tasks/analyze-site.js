@@ -8,7 +8,7 @@ import { readPage } from "../lib/read-page.js";
 //     autoTags: [the page-type / kind-of-file tags Packrat set itself], tags: [tags the person typed on it],
 //     vocabulary: [[tag, count], …] (added tags used across the collection) }
 // The helper reads the page itself. If it can't, the analysis is based on the details alone.
-// Output: { text (summary), kind, audience, author, published, points: [...], tags: [...], model, source: "page" | "metadata" }
+// Output: { text (summary), kind, audience, author, published, points: [...], tags: [...], model, effort, usage, source: "page" | "metadata" }
 
 const MAX_VOCABULARY = 300;
 const MAX_TAGS = 5;
@@ -65,13 +65,13 @@ Describe this bookmark: what it is, and what the person would use it for or find
 
 Tags file the bookmark so it can be found with related ones later. They say what it's about or what it's for: the subject of an article or video, or for a site or service, what the person does there (a city's tax portal: taxes, government; a bank's sign-in page: banking). Never tag how the page works or what it showed (login, sign-in, authentication, account, cookies, homepage, error), the site's name, or the kind of page (Packrat tags that itself, so don't repeat its tags). Give between two and ${MAX_TAGS}: the broad area it belongs to (such as government, finance, health, travel, cooking, programming, shopping, entertainment, education or news), plus more specific topics where they help; a place is a good tag when the bookmark is about that place's services or about travel there. Don't pad: two good tags beat four loose ones. Tags are lowercase, one to three words. The existing tags above are the ones the user already uses across their collection, with how many bookmarks have each. Reuse an existing tag wherever one fits, written exactly as listed (but never one of the kinds ruled out above, even if it's listed). Add a new tag only for something none of them covers, and prefer a general, reusable tag over a narrow one.`;
 
-  const { data, model } = await ctx.ai.ask({ system: SYSTEM, prompt, schema: SCHEMA });
+  const { data, model, effort, usage } = await ctx.ai.ask({ system: SYSTEM, prompt, schema: SCHEMA });
   // "page" only when the page showed its actual content, not a sign-in or cookie screen. Without it,
   // any key points could only restate the title (the prompt says so, but models don't always listen).
   const source = page && data?.content_visible !== false ? "page" : "metadata";
   const result = clean(data);
   if (source === "metadata") result.points = [];
-  return { ...result, model, source };
+  return { ...result, model, effort, usage, source };
 }
 
 // Same rule as normalizeTag() in pages/bookmarks.js.

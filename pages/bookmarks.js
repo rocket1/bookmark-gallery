@@ -69,6 +69,7 @@ const TAGS_PREFIX = "bmgallery::tags::";                 // url -> { tags, remov
 const OLD_LABELS_PREFIX = "bmgallery::labels::";         // the same, from the unreleased "labels" build; moved on load
 const MAX_TAG_VOCABULARY = 300;                          // most-used added tags sent along with "Analyze with AI"
 const NET_STATS_KEY = "bmgallery::netstats";             // counts of the requests Packrat makes (Insights › Network use)
+const AI_STATS_KEY = "bmgallery::aistats";               // token usage of the helper's AI tasks (Insights › AI)
 const NET_MAX_HOSTS = 400;                               // sites kept in those counts (the busiest)
 const NET_MAX_DAYS = 60;                                 // days kept in the per-day counts
 
@@ -132,6 +133,7 @@ let imageDims = new Map();    // image url -> { w, h, at } or { failed: true, at
 let domainIcons = new Map();  // hostname -> icon URL a fetched page of that site declared
 let siteDescriptions = new Map(); // url -> { text, kind, audience, author, published, points, model, at, source } from the helper (persisted; older ones are text only)
 let netStats = emptyNetStats();   // see "Network use" (persisted)
+let aiStats = emptyAiStats();     // see "AI: model and usage" (persisted)
 let tagsByUrl = new Map();        // url -> { tags, removed, ai? } (persisted; removed = hidden automatic tags, and ones the AI won't add back; ai = which tags came from the AI)
 
 let viewMode = "list";        // "list" | "domain" | "folders"
@@ -142,6 +144,9 @@ let filterActive = false;     // search text or tag filter in use
 let rowOffsets = [0];         // rowOffsets[i] = top of displayList[i]; last entry = total height
 let selectedTags = new Set(); // tag filter
 let tagMatch = "all";          // "all": bookmarks need every selected tag; "some": at least one (persisted)
+let aiModel = "";              // model the helper should use ("" = its default); Insights › AI (persisted)
+let aiEffort = "";             // effort level likewise ("" = its default) (persisted)
+let insightsLayout = { order: [], hidden: [] }; // widget ids, by data-widget (persisted)
 let sortMode = "default";
 
 let trash = [];                    // removed-bookmark batches, newest first (persisted)
@@ -400,11 +405,18 @@ async function loadStorage() {
   if (prefs.expandedFolders) expandedFolders = new Set(prefs.expandedFolders);
   sortMode = prefs.sortMode || "default";
   tagMatch = prefs.tagMatch === "some" ? "some" : "all";
+  aiModel = typeof prefs.aiModel === "string" ? prefs.aiModel : "";
+  aiEffort = typeof prefs.aiEffort === "string" ? prefs.aiEffort : "";
+  if (prefs.insightsLayout && Array.isArray(prefs.insightsLayout.order) && Array.isArray(prefs.insightsLayout.hidden)) {
+    insightsLayout = { order: prefs.insightsLayout.order, hidden: prefs.insightsLayout.hidden };
+  }
   applyTheme(prefs.theme || "midnight");
   if (staleKeys.length) browser.storage.local.remove(staleKeys).catch(() => {});
   trash = Array.isArray(stored[TRASH_KEY]) ? stored[TRASH_KEY] : [];
   folderRemap = stored[FOLDER_REMAP_KEY] || {};
   helperResult = stored[HELPER_RESULT_KEY] || null;
+  const savedAi = stored[AI_STATS_KEY];
+  if (savedAi && savedAi.total && savedAi.models && savedAi.tasks) aiStats = savedAi;
   const savedNet = stored[NET_STATS_KEY];
   if (savedNet && savedNet.kinds && savedNet.results && savedNet.days && savedNet.hosts) netStats = savedNet;
   // Saved AI results also mean this person has run the helper (before the "seen" flag existed).
@@ -467,7 +479,7 @@ function clearAllCache() {
 
 function savePrefs() {
   browser.storage.local
-    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, tagMatch, theme } })
+    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, tagMatch, aiModel, aiEffort, insightsLayout, theme } })
     .catch((e) => console.warn("Packrat: could not save preferences", e));
 }
 
@@ -2559,6 +2571,204 @@ function renderNetwork() {
     { color: CHART_ORANGE, format: formatMs, empty: `Shows sites once ${MIN_TIMED}+ of their pages have been checked.` });
 }
 
+/* ---------- Insights widgets: drag to reorder, close, and ⚙ to choose which show ----------
+   Every child of #insights-grid with data-widget is a widget. setupWidgets() gives each a
+   drag handle and a close button (.widget-tools, shown on hover or keyboard focus). The
+   order and closed ones are saved as prefs.insightsLayout; applyInsightsLayout() restores
+   them, putting widgets added in later versions at their default place. Closed widgets get
+   .widget-off; [hidden] stays for "not available" (the AI ones without the helper), and those
+   aren't listed in ⚙. The handle also moves its widget with the arrow keys. */
+
+const insightsGrid = document.getElementById("insights-grid");
+const insightsSettingsEl = document.getElementById("insights-settings");
+const insightsSettingsBtn = document.getElementById("insights-settings-btn");
+const insightsSettingsMenu = document.getElementById("insights-settings-menu");
+const insightsWidgetList = document.getElementById("insights-widget-list");
+const insightsLayoutReset = document.getElementById("insights-layout-reset");
+const insightsLive = document.getElementById("insights-live");
+const WIDGET_DEFAULT_ORDER = [...insightsGrid.children].map((w) => w.dataset.widget).filter(Boolean);
+const WIDGET_ICONS = {
+  handle: '<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>',
+  close: '<path d="M6 6l12 12"/><path d="M18 6L6 18"/>',
+};
+let draggedWidget = null;
+
+function insightWidgets() {
+  return [...insightsGrid.children].filter((el) => el.dataset.widget);
+}
+
+function widgetShown(w) {
+  return !w.hidden && !w.classList.contains("widget-off");
+}
+
+function saveInsightsLayout() {
+  const all = insightWidgets();
+  insightsLayout = {
+    order: all.map((w) => w.dataset.widget),
+    hidden: all.filter((w) => w.classList.contains("widget-off")).map((w) => w.dataset.widget),
+  };
+  savePrefs();
+}
+
+function applyInsightsLayout() {
+  const byId = new Map(insightWidgets().map((w) => [w.dataset.widget, w]));
+  const order = insightsLayout.order.filter((id) => byId.has(id));
+  WIDGET_DEFAULT_ORDER.forEach((id, i) => {
+    if (!order.includes(id)) order.splice(Math.min(i, order.length), 0, id);
+  });
+  for (const id of order) insightsGrid.append(byId.get(id));
+  for (const [id, w] of byId) w.classList.toggle("widget-off", insightsLayout.hidden.includes(id));
+}
+
+function widgetToolButton(kind, label, title) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `widget-tool widget-${kind}`;
+  btn.title = title;
+  btn.setAttribute("aria-label", label);
+  btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${WIDGET_ICONS[kind]}</svg>`; // constants only
+  return btn;
+}
+
+function closeWidget(w) {
+  w.classList.add("widget-off");
+  saveInsightsLayout();
+  insightsSettingsBtn.focus(); // the widget, and the button that had focus, are gone
+  showToast(`Closed “${w.dataset.title}”. Turn it back on with ⚙ at the top.`, () => {
+    w.classList.remove("widget-off");
+    saveInsightsLayout();
+  });
+}
+
+// Arrow keys on a handle: swap places with the previous / next widget that's showing.
+function moveWidgetByKey(w, handle, step) {
+  const shown = insightWidgets().filter(widgetShown);
+  const target = shown[shown.indexOf(w) + step];
+  if (!target) return;
+  insightsGrid.insertBefore(w, step < 0 ? target : target.nextSibling);
+  handle.focus(); // moving it took focus away
+  saveInsightsLayout();
+  const position = insightWidgets().filter(widgetShown).indexOf(w) + 1;
+  insightsLive.textContent = `“${w.dataset.title}” moved to ${position} of ${shown.length}.`;
+}
+
+function setupWidgets() {
+  for (const w of insightWidgets()) {
+    const tools = document.createElement("div");
+    tools.className = "widget-tools";
+    const handle = widgetToolButton("handle", `Move “${w.dataset.title}” (arrow keys)`, "Drag to move, or use the arrow keys");
+    const close = widgetToolButton("close", `Close “${w.dataset.title}”`, "Close (turn it back on with ⚙ at the top)");
+    tools.append(handle, close);
+    w.prepend(tools);
+
+    // Only the handle starts a drag, so text in the widget can still be selected.
+    handle.addEventListener("pointerdown", () => { w.draggable = true; });
+    handle.addEventListener("pointerup", () => { if (!draggedWidget) w.draggable = false; });
+    handle.addEventListener("keydown", (e) => {
+      const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      moveWidgetByKey(w, handle, step);
+    });
+    close.addEventListener("click", () => closeWidget(w));
+
+    w.addEventListener("dragstart", (e) => {
+      if (!w.draggable) return;
+      draggedWidget = w;
+      w.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", w.dataset.widget); // Firefox won't start a drag without data
+    });
+    w.addEventListener("dragend", () => {
+      w.classList.remove("dragging");
+      w.draggable = false;
+      draggedWidget = null;
+      saveInsightsLayout();
+    });
+  }
+}
+
+// While dragging, the widget moves to where it would land: before or after the one under the
+// pointer, by which half of it the pointer is in (top/bottom for full-width ones, else left/right).
+insightsGrid.addEventListener("dragover", (e) => {
+  if (!draggedWidget) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+  const target = e.target.closest && e.target.closest("[data-widget]");
+  if (!target || target === draggedWidget || target.parentElement !== insightsGrid) return;
+  const r = target.getBoundingClientRect();
+  const after = target.classList.contains("chart-card-wide") ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+  const ref = after ? target.nextSibling : target;
+  if (ref !== draggedWidget && ref !== draggedWidget.nextSibling) insightsGrid.insertBefore(draggedWidget, ref);
+});
+insightsGrid.addEventListener("drop", (e) => {
+  if (draggedWidget) e.preventDefault();
+});
+
+// ⚙: a checkbox per available widget, in their current order.
+function renderInsightsSettings() {
+  insightsWidgetList.replaceChildren(...insightWidgets().filter((w) => !w.hidden).map((w) => {
+    const row = document.createElement("label");
+    row.className = "tag-option";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !w.classList.contains("widget-off");
+    box.dataset.widget = w.dataset.widget;
+    const name = document.createElement("span");
+    name.className = "tag-option-name";
+    name.textContent = w.dataset.title;
+    row.append(box, name);
+    return row;
+  }));
+}
+
+function openInsightsSettings() {
+  renderInsightsSettings();
+  insightsSettingsMenu.hidden = false;
+  insightsSettingsBtn.setAttribute("aria-expanded", "true");
+  const first = insightsWidgetList.querySelector("input");
+  (first || insightsLayoutReset).focus();
+}
+
+function closeInsightsSettings({ refocus = false } = {}) {
+  if (insightsSettingsMenu.hidden) return;
+  insightsSettingsMenu.hidden = true;
+  insightsSettingsBtn.setAttribute("aria-expanded", "false");
+  if (refocus) insightsSettingsBtn.focus();
+}
+
+insightsSettingsMenu.tabIndex = -1; // a click on its text keeps focus inside (see the tag menu)
+insightsSettingsBtn.addEventListener("click", () => (insightsSettingsMenu.hidden ? openInsightsSettings() : closeInsightsSettings()));
+insightsWidgetList.addEventListener("change", (e) => {
+  const box = e.target;
+  const w = box.dataset.widget && insightsGrid.querySelector(`[data-widget="${cssEscape(box.dataset.widget)}"]`);
+  if (!w) return;
+  w.classList.toggle("widget-off", !box.checked);
+  saveInsightsLayout();
+});
+insightsLayoutReset.addEventListener("click", () => {
+  insightsLayout = { order: [], hidden: [] };
+  applyInsightsLayout();
+  savePrefs();
+  renderInsightsSettings();
+  insightsLayoutReset.focus();
+});
+insightsSettingsMenu.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    closeInsightsSettings({ refocus: true });
+  }
+});
+insightsSettingsEl.addEventListener("focusout", (e) => {
+  if (!insightsSettingsEl.contains(e.relatedTarget)) closeInsightsSettings();
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!insightsSettingsEl.contains(e.target)) closeInsightsSettings();
+});
+
+setupWidgets();
+
 /* ============================================================
    Images tab
    ============================================================ */
@@ -4623,6 +4833,7 @@ function canStartHelper() {
 
 function renderHelperViews() {
   renderHelperCard();
+  renderAiWidget();
   if (cardBookmark) renderCardAi();
 }
 
@@ -4741,13 +4952,14 @@ async function describeCollection() {
   try {
     const res = await trackedFetch("helper", HELPER_URL + "/v1/tasks/describe-collection", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: aiHeaders(),
       body: JSON.stringify(summary),
       credentials: "omit",
       signal: AbortSignal.timeout(180000),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
+    recordAiUsage("describe-collection", data);
     helperResult = {
       text: String(data.text || ""),
       model: String(data.model || ""),
@@ -4842,6 +5054,187 @@ async function stopHelper() {
 aiRunBtn.addEventListener("click", () => (helperInfo ? describeCollection() : startHelper()));
 aiStopBtn.addEventListener("click", stopHelper);
 
+/* ---------- Insights › AI: model, effort and token usage ----------
+   The helper's default model and effort come from its .env (BG_MODEL / BG_EFFORT). aiModel /
+   aiEffort (prefs) override them per request through the X-Packrat-Model / X-Packrat-Effort
+   headers (aiHeaders). The choices come from the helper's ai-info task, which asks the
+   Anthropic API which models the key can use and the effort levels each one takes. Token
+   usage is what each AI answer reports, added up here (aiStats, AI_STATS_KEY). */
+
+const AI_TASK_LABELS = { "analyze-site": "Analyze with AI", "describe-collection": "Describe my bookmarks" };
+const AI_INFO_TTL_MS = 10 * 60 * 1000;
+let aiInfo = null; // { defaults: { model, effort }, models: [{ id, name, efforts }], efforts, error?, at }
+let aiInfoLoading = false;
+
+const aiUsageCard = document.getElementById("ai-usage-card");
+const aiUsageStatus = document.getElementById("ai-usage-status");
+const aiModelSelect = document.getElementById("ai-model-select");
+const aiEffortSelect = document.getElementById("ai-effort-select");
+const aiSettingsNote = document.getElementById("ai-settings-note");
+const aiUsageKpis = document.getElementById("ai-usage-kpis");
+const aiUsageTable = document.getElementById("ai-usage-table");
+const aiUsageLast = document.getElementById("ai-usage-last");
+const aiUsageReset = document.getElementById("ai-usage-reset");
+
+function emptyUsage() {
+  return { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+}
+
+function emptyAiStats() {
+  // total / models[id] / tasks[name]: emptyUsage(); last: the latest request
+  return { since: Date.now(), total: emptyUsage(), models: {}, tasks: {}, last: null };
+}
+
+// Headers for an AI task: JSON, plus the model and effort picked in Insights › AI, if any.
+function aiHeaders() {
+  const headers = { "Content-Type": "application/json" };
+  if (aiModel) headers["X-Packrat-Model"] = aiModel;
+  if (aiEffort) headers["X-Packrat-Effort"] = aiEffort;
+  return headers;
+}
+
+function recordAiUsage(task, data) {
+  const u = data && data.usage;
+  if (!u) return; // a helper from before usage was reported
+  const add = (bucket) => {
+    bucket.requests += 1;
+    bucket.input += u.input_tokens || 0;
+    bucket.output += u.output_tokens || 0;
+    bucket.cacheRead += u.cache_read_input_tokens || 0;
+    bucket.cacheWrite += u.cache_creation_input_tokens || 0;
+  };
+  const model = String(data.model || "unknown");
+  add(aiStats.total);
+  add(aiStats.models[model] || (aiStats.models[model] = emptyUsage()));
+  add(aiStats.tasks[task] || (aiStats.tasks[task] = emptyUsage()));
+  aiStats.last = { at: Date.now(), task, model, effort: String(data.effort || ""), input: u.input_tokens || 0, output: u.output_tokens || 0 };
+  browser.storage.local.set({ [AI_STATS_KEY]: aiStats }).catch(() => {});
+  renderAiWidget();
+}
+
+async function loadAiInfo({ force = false } = {}) {
+  if (aiInfoLoading || !helperHasTask("ai-info")) return;
+  if (!force && aiInfo && Date.now() - aiInfo.at < AI_INFO_TTL_MS) return;
+  aiInfoLoading = true;
+  try {
+    const res = await trackedFetch("helper", HELPER_URL + "/v1/tasks/ai-info", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      credentials: "omit",
+      signal: AbortSignal.timeout(20000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.defaults && Array.isArray(data.models)) aiInfo = { ...data, at: Date.now() };
+  } catch (e) {
+    // The helper went away; renderAiWidget says so.
+  } finally {
+    aiInfoLoading = false;
+    renderAiWidget();
+  }
+}
+
+function aiModelName(id) {
+  const m = aiInfo && aiInfo.models.find((x) => x.id === id);
+  return m ? m.name : id;
+}
+
+// Rebuilds a <select>'s options only when they changed, so an open one isn't reset.
+function setSelectOptions(select, options, value) {
+  const key = JSON.stringify(options);
+  if (select.dataset.optionsKey !== key) {
+    select.dataset.optionsKey = key;
+    select.replaceChildren(...options.map(([label, v]) => new Option(label, v)));
+  }
+  select.value = value;
+}
+
+function renderAiWidget() {
+  // Like the helper's other features: nothing for people who have never run it.
+  aiUsageCard.hidden = !helperSeen;
+  if (aiUsageCard.hidden) return;
+  const running = helperHasTask("ai-info");
+  if (running) loadAiInfo(); // no-op while the list is fresh
+  const defaults = aiInfo && aiInfo.defaults;
+  const models = (running && aiInfo && aiInfo.models) || [];
+
+  aiUsageStatus.textContent = helperInfo
+    ? [`Local helper ${helperInfo.version ? "v" + helperInfo.version + " " : ""}running`,
+      defaults && `its default: ${aiModelName(defaults.model)}, ${defaults.effort} effort`].filter(Boolean).join(" · ")
+    : "The local helper isn't running, so these can't be changed right now.";
+
+  const modelOptions = [[defaults ? `Helper default (${aiModelName(defaults.model)})` : "Helper default", ""],
+    ...models.map((m) => [m.name, m.id])];
+  if (aiModel && !models.some((m) => m.id === aiModel)) modelOptions.push([models.length ? `${aiModel} (not available)` : aiModel, aiModel]);
+  setSelectOptions(aiModelSelect, modelOptions, aiModel);
+  aiModelSelect.disabled = !running || !models.length;
+
+  const chosen = models.find((m) => m.id === (aiModel || (defaults && defaults.model)));
+  const levels = chosen ? chosen.efforts : [];
+  let effortOptions;
+  if (chosen && !levels.length) {
+    effortOptions = [["Not adjustable for this model", ""]];
+  } else {
+    const fallback = defaults && (!chosen || levels.includes(defaults.effort)) ? ` (${defaults.effort})` : "";
+    effortOptions = [[`Helper default${fallback}`, ""], ...levels.map((level) => [level, level])];
+    if (aiEffort && !levels.includes(aiEffort)) effortOptions.push([aiEffort, aiEffort]);
+  }
+  setSelectOptions(aiEffortSelect, effortOptions, chosen && !levels.length ? "" : aiEffort);
+  aiEffortSelect.disabled = !running || !models.length || (chosen && !levels.length);
+
+  aiSettingsNote.classList.toggle("ai-status-error", Boolean(running && aiInfo && aiInfo.error));
+  aiSettingsNote.textContent = running && aiInfo && aiInfo.error
+    ? aiInfo.error
+    : "Used by “Analyze with AI” and “Describe my bookmarks” from their next request. Higher effort thinks longer and uses more tokens.";
+
+  const t = aiStats.total;
+  const tiles = [
+    ["AI requests", t.requests.toLocaleString(), `since ${formatDate(aiStats.since)}`],
+    ["Input tokens", t.input.toLocaleString(), t.cacheRead ? `+ ${t.cacheRead.toLocaleString()} read from cache` : "sent to Claude"],
+    ["Output tokens", t.output.toLocaleString(), "written by Claude (thinking included)"],
+    ["Per request", t.requests ? Math.round((t.input + t.output) / t.requests).toLocaleString() : "—", "tokens on average"],
+  ];
+  aiUsageKpis.replaceChildren(...tiles.map(([label, value, sub]) => {
+    const tile = chartEl("div", "kpi");
+    tile.append(chartEl("div", "kpi-label", label), chartEl("div", "kpi-value", value), chartEl("div", "kpi-sub", sub));
+    return tile;
+  }));
+
+  const byModel = chartEl("div");
+  const byTask = chartEl("div");
+  const rows = (map, label) => Object.entries(map).sort((a, b) => b[1].requests - a[1].requests)
+    .map(([key, u]) => [label(key), u.requests.toLocaleString(), u.input.toLocaleString(), u.output.toLocaleString()]);
+  renderTable(byModel, ["Model", "Requests", "Input", "Output"], rows(aiStats.models, aiModelName));
+  renderTable(byTask, ["Task", "Requests", "Input", "Output"], rows(aiStats.tasks, (task) => AI_TASK_LABELS[task] || task));
+  aiUsageTable.replaceChildren(...(t.requests ? [byModel, byTask] : [chartEl("p", "chart-empty", "No AI requests yet.")]));
+
+  const last = aiStats.last;
+  aiUsageLast.textContent = last
+    ? `Last: ${new Date(last.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${AI_TASK_LABELS[last.task] || last.task} · ${aiModelName(last.model)}${last.effort ? `, ${last.effort} effort` : ""} · ${last.input.toLocaleString()} in, ${last.output.toLocaleString()} out`
+    : "";
+}
+
+aiModelSelect.addEventListener("change", () => {
+  aiModel = aiModelSelect.value;
+  // Keep the effort only if the newly picked model takes that level.
+  const chosen = aiInfo && aiInfo.models.find((m) => m.id === (aiModel || aiInfo.defaults.model));
+  if (aiEffort && chosen && !chosen.efforts.includes(aiEffort)) aiEffort = "";
+  savePrefs();
+  renderAiWidget();
+});
+aiEffortSelect.addEventListener("change", () => {
+  aiEffort = aiEffortSelect.value;
+  savePrefs();
+  renderAiWidget();
+});
+aiUsageReset.addEventListener("click", () => {
+  confirmClick(aiUsageReset, "Click again to reset", () => {
+    aiStats = emptyAiStats();
+    browser.storage.local.set({ [AI_STATS_KEY]: aiStats }).catch(() => {});
+    renderAiWidget();
+  });
+});
+
 /* ============================================================
    Bookmark details card (click a row in the Bookmarks list)
    ============================================================ */
@@ -4866,6 +5259,19 @@ const bmCardAiText = document.getElementById("bm-card-ai-text");
 const bmCardAiFacts = document.getElementById("bm-card-ai-facts");
 const bmCardAiPoints = document.getElementById("bm-card-ai-points");
 const bmCardTagList = document.getElementById("bm-card-tag-list");
+// Re-fetch and remove, like the icons on a list row.
+const bmCardRefreshBtn = rowActionButton("refresh", "Re-fetch this preview", () => {
+  if (!cardBookmark) return;
+  enqueueFetch(cardBookmark, true);
+  renderBookmarkCard();
+});
+const bmCardRemoveBtn = rowActionButton("remove", "Remove this bookmark (can be undone)", () => {
+  const bookmark = cardBookmark;
+  if (!bookmark) return;
+  closeBookmarkCard();
+  removeBookmarks([bookmark], "Removed from details");
+});
+document.getElementById("bm-card-tools").append(bmCardRefreshBtn, bmCardRemoveBtn);
 const bmCardTagInput = document.getElementById("bm-card-tag-input");
 
 function openBookmarkCard(bookmark, fromEl) {
@@ -4941,6 +5347,10 @@ function renderBookmarkCard() {
     if (label === "Address") dd.className = "bm-card-url";
     return [dt, dd];
   }));
+
+  // Spins while its re-fetch is queued or running; a fetch finishing re-renders the card.
+  bmCardRefreshBtn.hidden = !isFetchableUrl(bookmark.url);
+  bmCardRefreshBtn.classList.toggle("is-busy", queuedByUrl.has(bookmark.url) || (readCache(bookmark.url) || {}).status === "loading");
 
   renderCardTags();
   renderCardAi();
@@ -5032,7 +5442,8 @@ function renderCardAi() {
   } else if (result) {
     const when = new Date(result.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     const basis = result.source === "page" ? "from the page" : "from saved details only (couldn't read the page)";
-    bmCardAiStatus.textContent = [when, basis, result.model].filter(Boolean).join(" · ");
+    const model = result.model && (result.effort ? `${result.model} (${result.effort} effort)` : result.model);
+    bmCardAiStatus.textContent = [when, basis, model].filter(Boolean).join(" · ");
   } else {
     bmCardAiStatus.textContent = "";
   }
@@ -5052,7 +5463,7 @@ async function analyzeSite(bookmark) {
   try {
     const res = await trackedFetch("helper", HELPER_URL + "/v1/tasks/analyze-site", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: aiHeaders(),
       body: JSON.stringify({
         url,
         title: (ok && record.ogTitle) || bookmark.title,
@@ -5067,6 +5478,7 @@ async function analyzeSite(bookmark) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
+    recordAiUsage("analyze-site", data);
     const str = (v) => (typeof v === "string" ? v : "");
     const result = {
       text: str(data.text),
@@ -5076,6 +5488,7 @@ async function analyzeSite(bookmark) {
       published: str(data.published),
       points: Array.isArray(data.points) ? data.points.filter((p) => typeof p === "string") : [],
       model: str(data.model),
+      effort: str(data.effort),
       source: data.source === "page" ? "page" : "metadata",
       at: Date.now(),
     };
@@ -5547,6 +5960,8 @@ async function init() {
     console.warn("Packrat: could not load saved data", e);
   }
   observeImageLoads(); // after loadStorage, so the saved counts aren't overwritten
+  applyInsightsLayout();
+  renderAiWidget();
   sortSelectEl.value = sortMode;
   tagFilterMatch.value = tagMatch;
   applyViewModeUi();

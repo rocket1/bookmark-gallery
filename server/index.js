@@ -14,6 +14,7 @@ import { logger } from "./middleware/logger.js";
 import { claude } from "./middleware/claude.js";
 import { describeCollection } from "./tasks/describe-collection.js";
 import { analyzeSite } from "./tasks/analyze-site.js";
+import { aiInfo } from "./tasks/ai-info.js";
 import { shutdown } from "./tasks/shutdown.js";
 
 // Must match HELPER_URL in pages/bookmarks.js.
@@ -37,9 +38,10 @@ const app = createApp({ version })
     onIdle: () => quit(`No requests for ${IDLE_MINUTES} minutes, so the helper is quitting.`),
   }))
   .use(jsonBody())
-  .use(claude({ model: process.env.BG_MODEL || "claude-opus-5-5" }))
+  .use(claude({ model: process.env.BG_MODEL || "claude-opus-5-5", effort: process.env.BG_EFFORT || "low" }))
   .task("describe-collection", describeCollection)
   .task("analyze-site", analyzeSite)
+  .task("ai-info", aiInfo)
   .task("shutdown", shutdown({ onStop: () => quit("Stopped from Packrat.") }));
 
 await app.listen(PORT, HOST);

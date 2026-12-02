@@ -4,7 +4,7 @@ import { HttpError } from "../lib/app.js";
 //
 // Input (built by collectTagSummary() in pages/bookmarks.js) — aggregate counts only, no URLs or titles:
 //   { bookmarkCount, checkedCount, untaggedCount, tags: [[name, count], …], domains: [[host, count], …] }
-// Output: { text, model }
+// Output: { text, model, effort, usage }
 
 const MAX_TAGS = 60;
 const MAX_DOMAINS = 60;

@@ -15,6 +15,11 @@ that need it. Nothing runs until you press a button.
   or cookie screen: short ones are treated as unreadable, and Claude flags longer ones
   (`content_visible`). Either way the analysis is then based on the saved details, with no key
   points. If the page can't be read, the analysis uses the saved details alone.
+- **Insights › AI** (`ai-info`): sends nothing. The helper lists the models your API key can
+  use (with the effort levels each takes) so you can pick one; listing them uses no tokens.
+  `analyze-site` and `describe-collection` then use the picked model and effort, sent as the
+  `X-Packrat-Model` and `X-Packrat-Effort` headers (defaults: `BG_MODEL`, `BG_EFFORT` in
+  `.env`), and every AI answer includes its token `usage`, which the extension adds up.
 - **Insights › "Stop helper"** (`shutdown`): sends nothing. The helper answers, then quits,
   however it was started.
 
