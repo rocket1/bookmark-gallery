@@ -114,6 +114,11 @@ the sites' own favicons):
 - **identity** — Only for the optional "Connect Reddit" feature: opens Reddit's own sign-in
   page with `identity.launchWebAuthFlow` and receives the OAuth result, so the user never
   types a Reddit password into the extension.
+- **nativeMessaging** (optional, requested at runtime) — Only for the optional local helper:
+  the extension asks the user's own launcher program (`server/launcher/` in the repository, which
+  the user installs themselves) to start the helper on their computer. It's requested only when
+  the user presses "Start helper", which only appears once they've run the helper. The only
+  message sent is `{ "type": "start" }`.
 - **unlimitedStorage** — The preview cache for a large collection (tens of thousands
   of bookmarks) exceeds the default 10 MB quota.
 - **Host permission `<all_urls>`** — Bookmarks can point to any website. The extension
@@ -161,6 +166,10 @@ to the sites the user bookmarked.
 > category and site counts; the second sends one bookmark's address, title,
 > description and category. The responses are shown as plain text via textContent.
 > Nothing goes to the developer.
+>
+> The optional `nativeMessaging` permission is requested only when the user presses "Start helper"
+> (shown only once they've run that helper themselves). It sends `{ "type": "start" }` to a native
+> host the user installs from the repository (`server/launcher/`), which starts the helper.
 >
 > "Import & sync" (optional): "Connect Reddit" uses identity.launchWebAuthFlow with Reddit's
 > OAuth (scopes identity + history; the user registers their own Reddit "installed app" and

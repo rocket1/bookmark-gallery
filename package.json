@@ -8,6 +8,7 @@
     "chrome": "node scripts/build.mjs chrome --watch",
     "package": "node scripts/build.mjs --zip",
     "helper": "npm --prefix server start",
-    "helper:install": "npm --prefix server install"
+    "helper:install": "npm --prefix server install",
+    "helper:launcher": "node server/launcher/install.js"
   }
 }

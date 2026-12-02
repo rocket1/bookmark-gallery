@@ -13,6 +13,9 @@
   "host_permissions": [
     "<all_urls>"
   ],
+  "optional_permissions": [
+    "nativeMessaging"
+  ],
 
   "icons": {
     "16": "icons/png/logo-16.png",

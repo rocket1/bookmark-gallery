@@ -8,7 +8,8 @@ links, restorable trash).
 
 ## Layout
 
-- `manifest.json` — Firefox, MV2; permissions: `bookmarks`, `storage`, `<all_urls>`.
+- `manifest.json` — Firefox, MV2; permissions: `bookmarks`, `storage`, `identity`, `<all_urls>`; optional
+  `nativeMessaging` (both manifests; only for "Start helper", see "Local helper").
 - `manifest.chrome.json` — Chrome, MV3 (`host_permissions`, service-worker background,
   `unlimitedStorage` — Chrome caps storage.local at 10 MB otherwise, PNG icons).
 - `scripts/build.mjs` — copies `background.js`, `pages/`, `icons/` + a browser's manifest into
@@ -235,7 +236,14 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   in-panel overlay (Esc / backdrop closes).
 - **Local helper** (`server/`, optional): `detectLocalHelper()` probes `HELPER_URL/v1/health` when
   Insights opens (throttled by `HELPER_PROBE_MS`); features are gated on its `tasks` list
-  (`helperHasTask`) and stay hidden when it's not running. "Your collection, described"
+  (`helperHasTask`) and stay hidden when it's not running, except that once it has answered here
+  (`helperSeen`, `bmgallery::helper::seen`; saved AI results count too) those spots show **Start helper**
+  instead. `startHelper()` requests the optional `nativeMessaging` permission (first thing in the click:
+  Firefox refuses after an await), then `sendNativeMessage(HELPER_HOST, { type: "start" })`. The host is
+  `server/launcher/host.js`, registered per browser by `npm run helper:launcher` (`install.js`, macOS/Linux;
+  Chrome needs exact IDs, so it derives the unpacked one from the `dist/chrome` path); it starts the
+  server detached with `BG_IDLE_MINUTES=30` (`middleware/idle.js`) and logs to `server/helper.log`.
+  Its stdout is the message pipe, so never `console.log` there. "Your collection, described"
   (`#ai-card`) POSTs `collectCategorySummary()` (aggregate category/domain counts only, never
   URLs or titles) to `/v1/tasks/describe-collection` **only on button press**, never automatically.
   The result is saved under `bmgallery::helper::describe` and rendered with `textContent`. Server:

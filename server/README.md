@@ -26,6 +26,40 @@ card appears. The extension checks for the helper each time you open Insights, a
 Needs Node 22.9+ (for `--env-file-if-exists`). The key is an Anthropic **API** key from the Claude Console. A claude.ai
 subscription doesn't include API access.
 
+## Start it from the extension (optional)
+
+Once the helper has run, Packrat shows a **Start helper** button where its features go
+(Insights, and a bookmark's info card) whenever it isn't running. To make that button work,
+register the launcher once, from the Packrat folder:
+
+```sh
+npm run helper:launcher                          # Firefox + this repo's unpacked Chrome build
+npm run helper:launcher -- --chrome-id <id>      # also another Chrome copy, e.g. the store one
+npm run helper:launcher -- --uninstall           # remove it
+```
+
+Then reload Packrat and press **Start helper**. The first time, the browser asks to let Packrat
+"exchange messages with programs other than Firefox" or "communicate with cooperating native
+applications" (Chrome). That's the optional `nativeMessaging` permission, and the browser only asks
+when you press the button.
+
+How it works: browsers only start programs listed in a manifest file in their own folder
+(`~/Library/Application Support/Mozilla/NativeMessagingHosts/` and `…/Google/Chrome/NativeMessagingHosts/`
+on macOS; `~/.mozilla/native-messaging-hosts/` and `~/.config/google-chrome/NativeMessagingHosts/` on
+Linux). `launcher/install.js` writes those files. They point at `launcher/host.sh`, which runs
+`launcher/host.js` with the Node you installed it with, since the browser starts it with a bare `PATH`.
+The launcher starts the helper in the background, waits for `/v1/health`, answers, and exits.
+The helper logs to `server/helper.log` and quits after 30 minutes without requests (set
+`BG_IDLE_MINUTES` in `.env` to change that, or 0 for never). `npm start` never quits on its own
+unless `.env` sets it.
+
+- Firefox allows the add-on ID from `manifest.json`. Chrome needs exact extension IDs: the script
+  works out the unpacked build's ID from the `dist/chrome` path (Chrome derives it the same way)
+  and keeps IDs added by earlier runs. If Packrat says the launcher isn't set up for your copy, its
+  message includes the `--chrome-id` command to run.
+- Re-run it after moving the repo or switching Node versions (the Node path is written into `host.sh`).
+- macOS and Linux only. Windows registers native hosts in the registry, which this doesn't do.
+
 ## API
 
 | Request | Answer |
@@ -70,3 +104,6 @@ The helper spends your API credits, so `middleware/security.js` only accepts:
 - requests from extension pages (`moz-extension://` / `chrome-extension://`). Web pages always send
   their own `Origin`, so they're refused. Set `BG_ALLOWED_ORIGINS` to pin it to your exact installs.
 - requests with no `Origin` (local tools such as curl).
+
+The launcher has no port: the browser talks to it over stdin/stdout, and only the extension IDs in
+its manifest may start it. All it can do is start this helper.

@@ -60,6 +60,9 @@ const CLEANUP_PAGE_SIZE = 100; // Clean up lists render this many at a time ("Sh
 const HELPER_URL = "http://127.0.0.1:41777";
 const HELPER_PROBE_MS = 15000;                       // re-probe at most this often
 const HELPER_RESULT_KEY = "bmgallery::helper::describe"; // last "describe my collection" answer
+const HELPER_SEEN_KEY = "bmgallery::helper::seen";       // set once the helper has answered here
+// Native messaging host that starts the helper (server/launcher). Must match HOST_NAME in install.js.
+const HELPER_HOST = "io.github.rocket1.packrat_helper";
 const SITE_DESC_PREFIX = "bmgallery::aisite::";          // url -> AI description of that site
 
 // Query params that only track where a click came from — ignored when
@@ -361,6 +364,8 @@ async function loadStorage() {
   trash = Array.isArray(stored[TRASH_KEY]) ? stored[TRASH_KEY] : [];
   folderRemap = stored[FOLDER_REMAP_KEY] || {};
   helperResult = stored[HELPER_RESULT_KEY] || null;
+  // Saved AI results also mean this person has run the helper (before the "seen" flag existed).
+  helperSeen = Boolean(stored[HELPER_SEEN_KEY] || helperResult || siteDescriptions.size);
 
   await migrateLocalStorageCache();
   ogCache.forEach((record, url) => noteDomainIcon(url, record));
@@ -3935,6 +3940,9 @@ themeSelect.addEventListener("change", () => {
 
 let helperInfo = null;     // /v1/health answer while the helper is reachable, else null
 let helperCheckedAt = 0;
+let helperSeen = false;    // it has answered here before (persisted): worth offering "Start helper"
+let helperStarting = false;
+let helperStartError = "";
 let helperBusy = false;
 let helperError = "";
 let helperResult = null;   // { text, model, at, bookmarkCount, categoryCount } (persisted)
@@ -3946,6 +3954,22 @@ const aiResult = document.getElementById("ai-result");
 
 function helperHasTask(name) {
   return Boolean(helperInfo && Array.isArray(helperInfo.tasks) && helperInfo.tasks.includes(name));
+}
+
+// "Start helper" asks the launcher (server/launcher, a native messaging host) to start it.
+// nativeMessaging is optional, so the browser only asks people who press that button.
+const LAUNCHER_DECLARED = Boolean(browser.permissions) &&
+  (browser.runtime.getManifest().optional_permissions || []).includes("nativeMessaging");
+
+// A helper that has run here before isn't answering, and the launcher might start it.
+// Nobody who has never run the helper sees any of this.
+function canStartHelper() {
+  return !helperInfo && helperSeen && LAUNCHER_DECLARED;
+}
+
+function renderHelperViews() {
+  renderHelperCard();
+  if (cardBookmark) renderCardAi();
 }
 
 async function detectLocalHelper({ force = false } = {}) {
@@ -3962,8 +3986,65 @@ async function detectLocalHelper({ force = false } = {}) {
   } catch (e) {
     helperInfo = null; // not running — that's the normal case
   }
-  renderHelperCard();
-  if (cardBookmark) renderCardAi();
+  if (helperInfo) {
+    helperStartError = "";
+    if (!helperSeen) {
+      helperSeen = true;
+      browser.storage.local.set({ [HELPER_SEEN_KEY]: true }).catch(() => {});
+    }
+  }
+  renderHelperViews();
+}
+
+// Call straight from a click: Firefox only lets an add-on ask for a permission
+// during a user action, so the request has to come before any await.
+async function startHelper() {
+  if (helperStarting) return;
+  helperStarting = true;
+  helperStartError = "";
+  try {
+    const permission = browser.permissions.request({ permissions: ["nativeMessaging"] }); // no prompt once granted
+    renderHelperViews();
+    if (!(await permission)) {
+      throw new Error("Packrat needs that permission to start the helper. You can also start it yourself: npm run helper");
+    }
+    // Both browsers add the API to open pages once it's granted; just in case one doesn't:
+    if (typeof browser.runtime.sendNativeMessage !== "function") {
+      throw new Error("Reload Packrat, then press Start helper again.");
+    }
+    const reply = await browser.runtime.sendNativeMessage(HELPER_HOST, { type: "start" });
+    if (!reply || !reply.ok) throw new Error((reply && reply.error) || "The launcher couldn't start the helper.");
+    helperError = "";          // "couldn't reach the helper" messages are stale now
+    siteDescribeErrors.clear();
+    await detectLocalHelper({ force: true });
+    if (!helperInfo) throw new Error("The helper started but isn't answering. See server/helper.log.");
+  } catch (e) {
+    helperStartError = launcherErrorText(e);
+  } finally {
+    helperStarting = false;
+    renderHelperViews();
+  }
+}
+
+// Turns the browsers' own errors (Firefox / Chrome wording) into what to do about them.
+function launcherErrorText(e) {
+  const message = String(e && e.message ? e.message : e);
+  if (/No such native application|host not found/i.test(message)) {
+    return "The helper's launcher isn't installed. In the Packrat folder, run: npm run helper:launcher";
+  }
+  if (/forbidden/i.test(message)) { // Chrome: the launcher doesn't list this extension ID
+    return `The launcher isn't set up for this copy of Packrat. Run: npm run helper:launcher -- --chrome-id ${browser.runtime.id}`;
+  }
+  if (/exited|communicating with the native/i.test(message)) {
+    return "The launcher stopped without answering. Run npm run helper:launcher again, then retry.";
+  }
+  return message;
+}
+
+// The status line beside a "Start helper" button.
+function showStartStatus(el) {
+  el.textContent = helperStarting ? "Starting the helper…" : helperStartError || "Your local helper isn't running.";
+  el.classList.toggle("ai-status-error", !helperStarting && Boolean(helperStartError));
 }
 
 // Aggregate counts only — no URLs or titles leave the browser. Categories
@@ -4034,12 +4115,21 @@ async function describeCollection() {
 }
 
 function renderHelperCard() {
-  aiCard.hidden = !helperHasTask("describe-collection");
+  const running = helperHasTask("describe-collection");
+  const offerStart = !running && canStartHelper();
+  aiCard.hidden = !running && !offerStart;
   if (aiCard.hidden) return;
-  aiRunBtn.disabled = helperBusy;
-  aiRunBtn.textContent = helperBusy ? "Thinking…" : helperResult ? "Describe again" : "Describe my bookmarks";
   aiResult.hidden = !helperResult;
   if (helperResult) aiResult.textContent = helperResult.text; // model output: text only, never HTML
+
+  if (offerStart) {
+    aiRunBtn.disabled = helperStarting;
+    aiRunBtn.textContent = helperStarting ? "Starting…" : "Start helper";
+    showStartStatus(aiStatus);
+    return;
+  }
+  aiRunBtn.disabled = helperBusy;
+  aiRunBtn.textContent = helperBusy ? "Thinking…" : helperResult ? "Describe again" : "Describe my bookmarks";
 
   aiStatus.classList.toggle("ai-status-error", Boolean(helperError));
   if (helperError) {
@@ -4058,7 +4148,7 @@ function renderHelperCard() {
   }
 }
 
-aiRunBtn.addEventListener("click", describeCollection);
+aiRunBtn.addEventListener("click", () => (helperInfo ? describeCollection() : startHelper()));
 
 /* ============================================================
    Bookmark details card (click a row in the Bookmarks list)
@@ -4168,12 +4258,25 @@ function renderCardAi() {
   const busy = siteDescribeBusy.has(url);
   const error = siteDescribeErrors.get(url) || "";
 
-  bmCardAiBtn.hidden = !(helperHasTask("describe-site") && isFetchableUrl(url));
-  bmCardAiBtn.disabled = busy;
-  bmCardAiBtn.textContent = busy ? "Thinking…" : result ? "Describe again" : "Describe with AI";
+  const running = helperHasTask("describe-site");
+  const offerStart = !running && canStartHelper();
+  bmCardAiBtn.hidden = !((running || offerStart) && isFetchableUrl(url));
 
   bmCardAi.hidden = !result;
   if (result) bmCardAiText.textContent = result.text; // model output: text only, never HTML
+
+  if (offerStart) {
+    bmCardAiBtn.disabled = helperStarting;
+    bmCardAiBtn.textContent = helperStarting ? "Starting…" : "Start helper";
+    showStartStatus(bmCardAiStatus);
+    if (bmCardAiBtn.hidden) { // not a web page: nothing to describe
+      bmCardAiStatus.textContent = "";
+      bmCardAiStatus.classList.remove("ai-status-error");
+    }
+    return;
+  }
+  bmCardAiBtn.disabled = busy;
+  bmCardAiBtn.textContent = busy ? "Thinking…" : result ? "Describe again" : "Describe with AI";
 
   bmCardAiStatus.classList.toggle("ai-status-error", Boolean(error));
   if (error) {
@@ -4238,7 +4341,11 @@ bmCardOpen.addEventListener("click", () => {
   if (!cardBookmark) return;
   browser.tabs.create({ url: cardBookmark.url }).catch((e) => console.warn("Packrat: couldn't open", e));
 });
-bmCardAiBtn.addEventListener("click", () => { if (cardBookmark) describeSite(cardBookmark); });
+bmCardAiBtn.addEventListener("click", () => {
+  if (!cardBookmark) return;
+  if (helperInfo) describeSite(cardBookmark);
+  else startHelper();
+});
 bmCardOverlay.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     e.stopPropagation();

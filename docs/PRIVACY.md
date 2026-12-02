@@ -61,6 +61,12 @@ description and category to the helper. The helper then reads that page itself (
 request, like the extension's own preview check) and sends the details and the page's text to
 Anthropic's API to write a short description. Nothing is sent until you press the button.
 
+Once the helper has run, the extension shows a **Start helper** button when it isn't running. If
+you've also installed the helper's launcher (part of the same source code), pressing it starts the
+helper for you. This uses the optional "native messaging" permission, which the browser asks
+you for the first time you press the button. The only message sent to the launcher is "start"; it
+runs on your computer and sends nothing anywhere.
+
 ## Import & sync (optional)
 
 **Reddit.** If you choose **Connect Reddit**, you sign in on Reddit's own page and allow
@@ -101,6 +107,7 @@ local-only helper check described above, plus Reddit's API if you connect Reddit
 | Bookmarks | Read your bookmarks to show them; change them only when you use a clean-up action. |
 | Storage / unlimited storage | Keep the preview cache on your device. Large collections need more than the default 10 MB (Chrome). |
 | Identity | Open Reddit's sign-in page in a window and receive the result, if you connect Reddit. Not used otherwise. |
+| Native messaging (optional, asked for only if you press **Start helper**) | Ask the optional helper's launcher, a program on your own computer, to start the helper. Not used otherwise. |
 | Access to all websites | Bookmarks can point at any site, so the extension needs to be allowed to request any of them to read its preview and check whether it still works. |
 
 ## Changes and contact

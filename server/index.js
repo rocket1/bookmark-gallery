@@ -3,10 +3,12 @@
 //
 //   cd server && npm install && npm start
 //
+// Or let the extension start it: see launcher/ (`npm run helper:launcher`).
 // Add middleware with app.use() and work with app.task(). See README.md.
 import { readFileSync } from "node:fs";
 import { createApp } from "./lib/app.js";
 import { localOnly } from "./middleware/security.js";
+import { idleShutdown } from "./middleware/idle.js";
 import { jsonBody } from "./middleware/json-body.js";
 import { logger } from "./middleware/logger.js";
 import { claude } from "./middleware/claude.js";
@@ -17,11 +19,20 @@ import { describeSite } from "./tasks/describe-site.js";
 const PORT = Number(process.env.BG_HELPER_PORT) || 41777;
 const HOST = "127.0.0.1"; // never listen on the network
 const allowedOrigins = (process.env.BG_ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+// The launcher sets 30 unless .env sets it; `npm start` runs until you stop it.
+const IDLE_MINUTES = Number(process.env.BG_IDLE_MINUTES) || 0;
 const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 
 const app = createApp({ version })
   .use(logger())
   .use(localOnly({ port: PORT, allowedOrigins }))
+  .use(idleShutdown({
+    minutes: IDLE_MINUTES,
+    onIdle() {
+      console.log(`${new Date().toLocaleTimeString()} No requests for ${IDLE_MINUTES} minutes, so the helper is quitting.`);
+      process.exit(0);
+    },
+  }))
   .use(jsonBody())
   .use(claude({ model: process.env.BG_MODEL || "claude-opus-5-5" }))
   .task("describe-collection", describeCollection)
@@ -30,6 +41,7 @@ const app = createApp({ version })
 await app.listen(PORT, HOST);
 console.log(`Packrat helper listening on http://${HOST}:${PORT}`);
 console.log(`Tasks: ${[...app.tasks.keys()].join(", ")}`);
+if (IDLE_MINUTES) console.log(`Quits after ${IDLE_MINUTES} minutes without requests (BG_IDLE_MINUTES).`);
 if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
   console.log("Note: ANTHROPIC_API_KEY isn't set. AI tasks will fail unless an `ant auth login` profile exists.");
 }
