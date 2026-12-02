@@ -51,7 +51,8 @@ once uploaded to AMO — never change it after the first submission.
 >
 > **Insights** — how many bookmarks you have and since when, what you saved each
 > year, which links have died (and how link rot grows with age), why links fail,
-> your biggest folders, and when you tend to bookmark.
+> your biggest folders, and when you tend to bookmark — plus Packrat's own network
+> use: requests, data, response times and the busiest and slowest sites.
 >
 > **Clean up** — find duplicates (ignoring http/https, www, tracking parameters),
 > broken links and empty folders, or let Smart cleanup file loose bookmarks into

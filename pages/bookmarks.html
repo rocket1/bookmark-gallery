@@ -216,6 +216,62 @@
 
     </div>
 
+    <!-- Network use: the requests Packrat makes, counted on this device ("Network use" in bookmarks.js). -->
+    <section class="net-section" aria-labelledby="net-title">
+      <div class="net-head">
+        <div>
+          <h2 id="net-title" class="net-title">Network use</h2>
+          <p id="net-since" class="chart-sub"></p>
+        </div>
+        <button id="net-reset-btn" class="btn btn-ghost btn-small" title="Start counting again from zero">Reset</button>
+      </div>
+
+      <div id="net-kpis" class="kpi-row"></div>
+
+      <div class="charts-grid">
+        <div class="chart-card">
+          <div class="chart-head">
+            <h2>Requests by type</h2>
+            <p class="chart-sub">Hover a bar for what it is, the data and the average time</p>
+          </div>
+          <div id="chart-net-kinds" class="bar-list"></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-head">
+            <h2>How requests ended</h2>
+            <p class="chart-sub">Packrat's own requests (images shown don't report this)</p>
+          </div>
+          <div id="chart-net-results" class="bar-list"></div>
+        </div>
+
+        <div class="chart-card chart-card-wide">
+          <div class="chart-head">
+            <h2>Requests per day</h2>
+            <p class="chart-sub">The last 30 days</p>
+          </div>
+          <div id="chart-net-days" class="col-chart"></div>
+          <details class="chart-table"><summary>Show as table</summary><div id="table-net-days"></div></details>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-head">
+            <h2>Busiest sites</h2>
+            <p class="chart-sub">Requests to each site, pages and images together</p>
+          </div>
+          <div id="chart-net-hosts" class="bar-list"></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-head">
+            <h2>Slowest sites</h2>
+            <p class="chart-sub">Average time to read one of their pages</p>
+          </div>
+          <div id="chart-net-slow" class="bar-list"></div>
+        </div>
+      </div>
+    </section>
+
     <div id="chart-tooltip" class="chart-tooltip" role="tooltip" hidden></div>
 
     <p class="insights-note">

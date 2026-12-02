@@ -124,6 +124,14 @@ with counts and percentages:
 2. **Active vs. broken links** — based on what's actually been checked so
    far (Active / Broken / Not checkable / Unchecked).
 
+**Network use**, at the bottom, counts every request Packrat itself makes: how many, how much
+data and how long they took (headline numbers), by type (page checks, image size checks, images
+shown, Reddit sync, the local helper), how they ended (OK, not found, rate limited, timed out,
+unreachable, …), per day for the last 30 days, and the busiest and slowest sites. It's counted
+on your device from the first time you run this version, and **Reset** starts again from zero.
+Images the browser loads for thumbnails and image cards are counted and timed, but most sites
+don't reveal their size, and failed ones aren't seen.
+
 Because checking every bookmark could mean hundreds of network requests,
 Insights only reflects bookmarks that have been fetched already (from
 scrolling through the Bookmarks list, or previous sessions). The header shows progress on

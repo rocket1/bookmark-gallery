@@ -68,6 +68,9 @@ const SITE_DESC_PREFIX = "bmgallery::aisite::";          // url -> AI analysis o
 const TAGS_PREFIX = "bmgallery::tags::";                 // url -> { tags, removed, ai? } (Packrat's own tags)
 const OLD_LABELS_PREFIX = "bmgallery::labels::";         // the same, from the unreleased "labels" build; moved on load
 const MAX_TAG_VOCABULARY = 300;                          // most-used added tags sent along with "Analyze with AI"
+const NET_STATS_KEY = "bmgallery::netstats";             // counts of the requests Packrat makes (Insights › Network use)
+const NET_MAX_HOSTS = 400;                               // sites kept in those counts (the busiest)
+const NET_MAX_DAYS = 60;                                 // days kept in the per-day counts
 
 // Query params that only track where a click came from — ignored when
 // deciding whether two bookmarks point at the same page.
@@ -128,6 +131,7 @@ let ogCache = new Map();      // in-memory mirror of browser.storage.local, url 
 let imageDims = new Map();    // image url -> { w, h, at } or { failed: true, at }
 let domainIcons = new Map();  // hostname -> icon URL a fetched page of that site declared
 let siteDescriptions = new Map(); // url -> { text, kind, audience, author, published, points, model, at, source } from the helper (persisted; older ones are text only)
+let netStats = emptyNetStats();   // see "Network use" (persisted)
 let tagsByUrl = new Map();        // url -> { tags, removed, ai? } (persisted; removed = hidden automatic tags, and ones the AI won't add back; ai = which tags came from the AI)
 
 let viewMode = "list";        // "list" | "domain" | "folders"
@@ -401,6 +405,8 @@ async function loadStorage() {
   trash = Array.isArray(stored[TRASH_KEY]) ? stored[TRASH_KEY] : [];
   folderRemap = stored[FOLDER_REMAP_KEY] || {};
   helperResult = stored[HELPER_RESULT_KEY] || null;
+  const savedNet = stored[NET_STATS_KEY];
+  if (savedNet && savedNet.kinds && savedNet.results && savedNet.days && savedNet.hosts) netStats = savedNet;
   // Saved AI results also mean this person has run the helper (before the "seen" flag existed).
   helperSeen = Boolean(stored[HELPER_SEEN_KEY] || helperResult || siteDescriptions.size);
 
@@ -761,11 +767,12 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
   const onCancel = () => controller.abort();
   if (cancelSignal) cancelSignal.addEventListener("abort", onCancel);
 
+  const isRedditPost = REDDIT_POST_URL.test(bookmark.url);
+  const fetchUrl = isRedditPost
+    ? "https://www.reddit.com/oembed?url=" + encodeURIComponent(bookmark.url)
+    : bookmark.url;
+  const net = trackRequest("page", fetchUrl);
   try {
-    const isRedditPost = REDDIT_POST_URL.test(bookmark.url);
-    const fetchUrl = isRedditPost
-      ? "https://www.reddit.com/oembed?url=" + encodeURIComponent(bookmark.url)
-      : bookmark.url;
     const response = await fetch(fetchUrl, {
       signal: controller.signal,
       credentials: "omit",
@@ -773,18 +780,26 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
     });
 
     if (response.status === 429 && attempt <= 2) {
+      net.done("rateLimited");
       clearTimeout(timeoutId);
       await sleep(attempt * 2000); // back off 2s, then 4s, before retrying
       return fetchOpenGraphData(bookmark, attempt + 1, cancelSignal);
     }
 
     if (!response.ok) {
+      net.done(statusOutcome(response.status));
       throw new Error(`HTTP ${response.status}`);
     }
 
-    if (isRedditPost) return redditRecord(bookmark, await response.json());
+    // Read as bytes so the download can be counted (text() and json() decode as UTF-8 too).
+    const body = await response.arrayBuffer();
+    const text = new TextDecoder().decode(body);
+    if (isRedditPost) {
+      net.done("ok", body.byteLength);
+      return redditRecord(bookmark, JSON.parse(text));
+    }
 
-    const html = await response.text();
+    const html = text;
     const doc = new DOMParser().parseFromString(withoutInlineHandlers(html), "text/html");
 
     const meta = (property) => {
@@ -796,6 +811,7 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
 
     const titleTag = doc.querySelector("title");
     const ogTitle = meta("og:title") || (titleTag ? titleTag.textContent.trim() : "") || bookmark.title;
+    net.done(BOT_CHECK_TITLE.test(ogTitle) ? "blocked" : "ok", body.byteLength);
     if (BOT_CHECK_TITLE.test(ogTitle)) {
       throw new Error(`Blocked by a bot check ("${ogTitle.trim()}")`);
     }
@@ -828,6 +844,9 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
       ...runViewExtractors({ doc, url: bookmark.url, jsonLd, meta }),
       fetchedAt: Date.now(),
     };
+  } catch (e) {
+    net.done(errorOutcome(e, cancelSignal)); // no-op if the answer was already counted
+    throw e;
   } finally {
     clearTimeout(timeoutId);
     if (cancelSignal) cancelSignal.removeEventListener("abort", onCancel);
@@ -1744,6 +1763,7 @@ function renderInsights() {
   renderPieSection("status", computeCounts(allBookmarks, statusLabelFor));
   renderTopTags();
   renderInsightsExtras();
+  renderNetwork();
 }
 
 // "Checked" = a page fetch finished (ok or error). One definition, shown in
@@ -1886,6 +1906,7 @@ const HEAT_RAMP = [1, 2, 3, 4, 5, 6].map((i) => `var(--heat-${i})`);
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const monthLabelFormatter = new Intl.DateTimeFormat(undefined, { month: "short", year: "2-digit" });
 const dayFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const shortDayFormatter = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 function chartEl(tag, className, text) {
   const node = document.createElement(tag);
@@ -2239,6 +2260,247 @@ panelInsights.addEventListener("pointerout", hideChartTip);
 panelInsights.addEventListener("focusout", hideChartTip);
 panelInsights.addEventListener("scroll", () => { chartTooltip.hidden = true; });
 
+/* ---------- Network use: every request Packrat makes, counted on this device ----------
+   Packrat's own fetches (page checks, image size checks, Reddit sync, the local helper)
+   go through trackRequest()/trackedFetch() and are counted with their size, time and how
+   they ended. Images the browser loads for <img> tags (thumbnails, site icons, image
+   cards) are seen through a PerformanceObserver: counted and timed, but most sites don't
+   let the page see their size, and failed ones don't show up at all. Saved under
+   NET_STATS_KEY at most every few seconds, trimmed to the busiest NET_MAX_HOSTS sites
+   and the last NET_MAX_DAYS days. */
+
+const NET_KINDS = [
+  ["page", "Page checks", "Reading each bookmarked page for its preview"],
+  ["probe", "Image size checks", "The first few KB of an image, to lay out the Images tab"],
+  ["images", "Images shown", "Thumbnails, site icons and image cards, loaded by the browser"],
+  ["sync", "Reddit sync", "Import & sync"],
+  ["helper", "Local helper", "The optional helper on this computer"],
+];
+const NET_RESULTS = [
+  ["ok", "OK"], ["notFound", "Not found (404/410)"], ["denied", "Denied (401/403)"],
+  ["rateLimited", "Rate limited (429)"], ["serverError", "Server error (5xx)"], ["otherHttp", "Other HTTP error"],
+  ["timeout", "Timed out"], ["network", "Site unreachable"], ["blocked", "Bot check"],
+  ["cancelled", "Cancelled (scrolled away)"],
+];
+const NET_FAILED = new Set(["notFound", "denied", "rateLimited", "serverError", "otherHttp", "timeout", "network", "blocked"]);
+
+function emptyNetStats() {
+  // kinds: id -> { requests, failed, bytes, ms, timed }; results: outcome -> count (not "images");
+  // days: "YYYY-MM-DD" -> [requests, bytes]; hosts: host -> [requests, bytes, page-check ms, timed page checks, failed]
+  return { since: Date.now(), kinds: {}, results: {}, days: {}, hosts: {} };
+}
+
+function statusOutcome(status) {
+  if (status >= 200 && status < 400) return "ok";
+  if (status === 404 || status === 410) return "notFound";
+  if (status === 401 || status === 403) return "denied";
+  if (status === 429) return "rateLimited";
+  if (status >= 500) return "serverError";
+  return "otherHttp";
+}
+
+function errorOutcome(error, cancelSignal) {
+  if (cancelSignal && cancelSignal.aborted) return "cancelled";
+  const name = error && error.name;
+  return name === "AbortError" || name === "TimeoutError" ? "timeout" : "network";
+}
+
+function localDayKey(ts) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// Starts timing a request; done(outcome, bytes) counts it, once.
+function trackRequest(kind, url) {
+  const started = performance.now();
+  return {
+    outcome: "",
+    finished: false,
+    done(outcome, bytes = 0) {
+      if (this.finished) return;
+      this.finished = true;
+      recordRequest(kind, url, outcome, bytes, performance.now() - started);
+    },
+  };
+}
+
+// fetch() that counts itself. The body is measured from a clone, so callers read the response as usual.
+async function trackedFetch(kind, url, init) {
+  const net = trackRequest(kind, url);
+  let response;
+  try {
+    response = await fetch(url, init);
+  } catch (e) {
+    net.done(errorOutcome(e, null));
+    throw e;
+  }
+  const outcome = statusOutcome(response.status);
+  response.clone().arrayBuffer().then((b) => net.done(outcome, b.byteLength), () => net.done(outcome));
+  return response;
+}
+
+function recordRequest(kind, url, outcome, bytes, ms) {
+  const s = netStats;
+  const failed = NET_FAILED.has(outcome);
+  const timed = ms > 0 && outcome !== "cancelled";
+  ms = Math.round(ms);
+  const k = s.kinds[kind] || (s.kinds[kind] = { requests: 0, failed: 0, bytes: 0, ms: 0, timed: 0 });
+  k.requests += 1;
+  k.bytes += bytes;
+  if (failed) k.failed += 1;
+  if (timed) { k.ms += ms; k.timed += 1; }
+  if (kind !== "images") s.results[outcome] = (s.results[outcome] || 0) + 1;
+  const day = s.days[localDayKey(Date.now())] || (s.days[localDayKey(Date.now())] = [0, 0]);
+  day[0] += 1;
+  day[1] += bytes;
+  if (kind !== "helper") {
+    const host = hostnameOf(url).replace(/^www\./, "");
+    if (host) {
+      const h = s.hosts[host] || (s.hosts[host] = [0, 0, 0, 0, 0]);
+      h[0] += 1;
+      h[1] += bytes;
+      if (kind === "page" && timed) { h[2] += ms; h[3] += 1; }
+      if (failed) h[4] += 1;
+    }
+  }
+  scheduleNetSave();
+  scheduleNetRender();
+}
+
+let netSaveTimer = null;
+function scheduleNetSave() {
+  if (!netSaveTimer) netSaveTimer = setTimeout(saveNetStats, 5000);
+}
+
+function saveNetStats() {
+  clearTimeout(netSaveTimer);
+  netSaveTimer = null;
+  const hosts = Object.entries(netStats.hosts);
+  if (hosts.length > NET_MAX_HOSTS) {
+    netStats.hosts = Object.fromEntries(hosts.sort((a, b) => b[1][0] - a[1][0]).slice(0, NET_MAX_HOSTS));
+  }
+  const days = Object.keys(netStats.days).sort();
+  for (const day of days.slice(0, Math.max(0, days.length - NET_MAX_DAYS))) delete netStats.days[day];
+  browser.storage.local.set({ [NET_STATS_KEY]: netStats }).catch(() => {});
+}
+window.addEventListener("pagehide", () => { if (netSaveTimer) saveNetStats(); });
+
+// Images the browser loads itself. Packrat's own fetches are counted where they're made.
+function observeImageLoads() {
+  if (typeof PerformanceObserver !== "function") return;
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (entry.initiatorType === "fetch" || entry.initiatorType === "xmlhttprequest" || entry.initiatorType === "beacon") continue;
+        if (!/^https?:/i.test(entry.name) || entry.name.startsWith(HELPER_URL)) continue;
+        recordRequest("images", entry.name, "ok", entry.transferSize || entry.encodedBodySize || 0, entry.duration);
+      }
+    }).observe({ type: "resource", buffered: true });
+  } catch (e) {
+    // Not supported: images just aren't counted.
+  }
+}
+
+function resetNetStats() {
+  netStats = emptyNetStats();
+  saveNetStats();
+  renderNetwork();
+}
+
+function formatBytes(n) {
+  if (n < 1000) return `${Math.round(n)} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let i = -1;
+  do { n /= 1000; i += 1; } while (n >= 1000 && i < units.length - 1);
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
+}
+
+function formatMs(ms) {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+let netRenderScheduled = false;
+function scheduleNetRender() {
+  if (activeTab !== "insights" || netRenderScheduled) return;
+  netRenderScheduled = true;
+  setTimeout(() => {
+    netRenderScheduled = false;
+    if (activeTab === "insights") renderNetwork();
+  }, 1000);
+}
+
+function renderNetwork() {
+  const s = netStats;
+  const zero = { requests: 0, failed: 0, bytes: 0, ms: 0, timed: 0 };
+  const kinds = NET_KINDS.map(([id, label, hint]) => ({ id, label, hint, ...(s.kinds[id] || zero) }));
+  const sum = (list, key) => list.reduce((n, k) => n + k[key], 0);
+  const today = s.days[localDayKey(Date.now())] || [0, 0];
+  const page = kinds.find((k) => k.id === "page");
+  const own = kinds.filter((k) => k.id !== "images"); // the ones whose outcome is known
+  const ownAnswered = sum(own, "requests") - (s.results.cancelled || 0);
+  const failed = sum(own, "failed");
+
+  document.getElementById("net-since").textContent =
+    `Every request Packrat has made since ${formatDate(s.since)}, counted on this device only.`;
+  const tiles = [
+    ["Requests", sum(kinds, "requests").toLocaleString(), `${today[0].toLocaleString()} today`],
+    ["Data downloaded", formatBytes(sum(kinds, "bytes")), `${formatBytes(today[1])} today · images only where the site shows their size`],
+    ["Average page check", page.timed ? formatMs(page.ms / page.timed) : "—",
+      page.timed ? `over ${plural(page.timed, "check")}` : "no pages checked yet"],
+    ["Failed", ownAnswered ? `${((failed / ownAnswered) * 100).toFixed(1)}%` : "—",
+      ownAnswered ? `${failed.toLocaleString()} of ${ownAnswered.toLocaleString()} (not counting images shown)` : "nothing requested yet"],
+  ];
+  document.getElementById("net-kpis").replaceChildren(...tiles.map(([label, value, sub]) => {
+    const tile = chartEl("div", "kpi");
+    tile.append(chartEl("div", "kpi-label", label), chartEl("div", "kpi-value", value), chartEl("div", "kpi-sub", sub));
+    return tile;
+  }));
+
+  const count = (v) => v.toLocaleString();
+  renderBarList(document.getElementById("chart-net-kinds"), kinds.filter((k) => k.requests).map((k) => ({
+    label: k.label,
+    value: k.requests,
+    title: [k.hint, k.bytes ? formatBytes(k.bytes) : "", k.timed ? `average ${formatMs(k.ms / k.timed)}` : ""].filter(Boolean).join(" · "),
+  })), { color: CHART_BLUE, format: count, empty: "No requests yet." });
+
+  renderBarList(document.getElementById("chart-net-results"),
+    NET_RESULTS.filter(([id]) => s.results[id]).map(([id, label]) => ({ label, value: s.results[id] }))
+      .sort((a, b) => b.value - a.value),
+    { color: CHART_BLUE, format: count, empty: "No requests yet." });
+
+  const DAYS = 30;
+  const rows = [];
+  for (let i = DAYS - 1; i >= 0; i--) {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - i);
+    const [requests, bytes] = s.days[localDayKey(d.getTime())] || [0, 0];
+    rows.push({ label: shortDayFormatter.format(d), long: dayFormatter.format(d), value: requests, bytes });
+  }
+  renderColumnChart(document.getElementById("chart-net-days"), rows.some((r) => r.value) ? rows : [], {
+    color: CHART_BLUE,
+    format: (v) => compactNumber(Math.round(v)),
+    tipLabel: (r) => `${r.long} · ${formatBytes(r.bytes)}`,
+  });
+  renderTable(document.getElementById("table-net-days"), ["Day", "Requests", "Data"],
+    rows.filter((r) => r.value).map((r) => [r.long, r.value.toLocaleString(), formatBytes(r.bytes)]));
+
+  const hosts = Object.entries(s.hosts);
+  renderBarList(document.getElementById("chart-net-hosts"),
+    hosts.sort((a, b) => b[1][0] - a[1][0]).slice(0, 10).map(([host, [requests, bytes, ms, timed, bad]]) => ({
+      label: host,
+      value: requests,
+      title: [host, formatBytes(bytes), timed ? `pages load in ${formatMs(ms / timed)} on average` : "", bad ? `${bad.toLocaleString()} failed` : ""]
+        .filter(Boolean).join(" · "),
+    })), { color: CHART_BLUE, format: count, empty: "No requests yet." });
+
+  const MIN_TIMED = 3; // fewer page checks than this is too few to call a site slow
+  renderBarList(document.getElementById("chart-net-slow"),
+    hosts.filter(([, h]) => h[3] >= MIN_TIMED).map(([host, h]) => ({ label: host, value: h[2] / h[3], title: `${host} · ${plural(h[3], "page check")}` }))
+      .sort((a, b) => b.value - a.value).slice(0, 10),
+    { color: CHART_ORANGE, format: formatMs, empty: `Shows sites once ${MIN_TIMED}+ of their pages have been checked.` });
+}
+
 /* ============================================================
    Images tab
    ============================================================ */
@@ -2490,8 +2752,11 @@ async function probeImageSize(src) {
 async function probeImageHeader(src) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const net = trackRequest("probe", src);
+  let read = 0; // bytes downloaded before stopping
   try {
     const response = await fetch(src, { signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer" });
+    net.outcome = statusOutcome(response.status);
     // Some hosts send a 404 *with* a "deleted" image as the body (i.redd.it).
     if (!response.ok) throw new ImageGoneError(`HTTP ${response.status}`);
     if (response.redirected && PLACEHOLDER_URL.test(new URL(response.url).pathname)) {
@@ -2505,6 +2770,7 @@ async function probeImageHeader(src) {
     while (bytes.length < PROBE_MAX_BYTES) {
       const { done, value } = await reader.read();
       if (value) {
+        read += value.length;
         const joined = new Uint8Array(bytes.length + value.length);
         joined.set(bytes);
         joined.set(value, bytes.length);
@@ -2516,9 +2782,13 @@ async function probeImageHeader(src) {
       if (done) return null;
     }
     return null;
+  } catch (e) {
+    if (!net.outcome) net.outcome = errorOutcome(e, null);
+    throw e;
   } finally {
     clearTimeout(timeoutId);
     controller.abort(); // stop downloading the rest of the file
+    net.done(net.outcome || "ok", read);
   }
 }
 
@@ -4302,7 +4572,7 @@ async function detectLocalHelper({ force = false } = {}) {
   if (!force && Date.now() - helperCheckedAt < HELPER_PROBE_MS) return;
   helperCheckedAt = Date.now();
   try {
-    const res = await fetch(HELPER_URL + "/v1/health", {
+    const res = await trackedFetch("helper", HELPER_URL + "/v1/health", {
       signal: AbortSignal.timeout(1500),
       credentials: "omit",
       cache: "no-store",
@@ -4411,7 +4681,7 @@ async function describeCollection() {
   helperError = "";
   renderHelperCard();
   try {
-    const res = await fetch(HELPER_URL + "/v1/tasks/describe-collection", {
+    const res = await trackedFetch("helper", HELPER_URL + "/v1/tasks/describe-collection", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(summary),
@@ -4491,7 +4761,7 @@ async function stopHelper() {
   helperError = "";
   renderHelperCard();
   try {
-    const res = await fetch(HELPER_URL + "/v1/tasks/shutdown", {
+    const res = await trackedFetch("helper", HELPER_URL + "/v1/tasks/shutdown", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -4722,7 +4992,7 @@ async function analyzeSite(bookmark) {
   siteAnalyzeErrors.delete(url);
   renderCardAi();
   try {
-    const res = await fetch(HELPER_URL + "/v1/tasks/analyze-site", {
+    const res = await trackedFetch("helper", HELPER_URL + "/v1/tasks/analyze-site", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -5086,6 +5356,9 @@ document.addEventListener("pointerdown", (e) => {
     if (!menu.button.closest(".views-menu").contains(e.target)) closeMenu(menu);
   }
 });
+document.getElementById("net-reset-btn").addEventListener("click", (e) => {
+  confirmClick(e.currentTarget, "Click again to reset", resetNetStats);
+});
 tabBtnCleanup.addEventListener("click", () => switchTab("cleanup"));
 tabBtnSync.addEventListener("click", () => switchTab("sync"));
 
@@ -5215,6 +5488,7 @@ async function init() {
   } catch (e) {
     console.warn("Packrat: could not load saved data", e);
   }
+  observeImageLoads(); // after loadStorage, so the saved counts aren't overwritten
   sortSelectEl.value = sortMode;
   tagFilterMatch.value = tagMatch;
   applyViewModeUi();

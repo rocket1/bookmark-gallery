@@ -60,7 +60,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
     is one of `ok | error | skipped | loading` (`loading` is in-memory only).
   - `bmgallery::prefs` — `{ viewMode, expandedDomains, expandedFolders, sortMode, tagMatch, theme }`.
   - `bmgallery::trash` — removed-bookmark batches (see below).
-  - `bmgallery::tags::<url>` — `{ tags, removed, ai? }`, Packrat's own tags (see "Tags"). Entries under
+  - `bmgallery::tags::<url>` — `{ tags, removed, ai? }`, Packrat's own tags (see "Tags").
+  - `bmgallery::netstats` — request counts for Insights › Network use (see there). Entries under
     `bmgallery::labels::` (an unreleased build) are moved over by `loadStorage()`.
   - Old `localStorage` cache entries are migrated once by `migrateLocalStorageCache()`.
 - **Fetch queue** (`enqueueFetch` / `pumpQueue`): max 4 concurrent, max 1 per hostname
@@ -216,6 +217,15 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   steps validated against the card surface, as theme tokens (`CHART_BLUE`, `CHART_ORANGE`, `HEAT_RAMP` → `--chart-*` / `--heat-*`) —
   one hue per chart, never cycled. Marks carry `data-tip-value`/`data-tip-label` for the one
   shared `#chart-tooltip` (hover + focus); each chart has a "Show as table" twin.
+- **Network use** (Insights, `renderNetwork`, `netStats`): every request is counted on this device. Packrat's
+  own fetches go through `trackRequest(kind, url)` → `done(outcome, bytes)` (page checks in
+  `fetchOpenGraphData` read the body as an `arrayBuffer` to measure it; image probes count streamed bytes) or
+  `trackedFetch(kind, …)` (helper, `sync.js`; sizes the body from a clone). **New `fetch()` calls must use one
+  of them.** Images the browser loads (`<img>`, `new Image()`) come from a `PerformanceObserver` on "resource"
+  entries (`observeImageLoads`, started after `loadStorage` so saved counts aren't overwritten): counted and
+  timed, but sizes are 0 without `Timing-Allow-Origin` and failed loads make no entry, so they're left out of
+  the outcome chart and the failure rate. Saves are throttled (`scheduleNetSave`, 5 s, flushed on `pagehide`)
+  and trimmed to `NET_MAX_HOSTS` sites / `NET_MAX_DAYS` days.
 - **Network errors differ by browser**: Firefox "NetworkError…", Chrome "Failed to fetch" —
   always test with `NETWORK_ERROR`, never one wording.
 - **View plugins** (`registerView`, exposed as `window.Packrat`): each adds a header tab or a

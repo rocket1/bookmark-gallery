@@ -172,7 +172,7 @@ async function connectReddit() {
 }
 
 async function redditTokenRequest(form) {
-  const response = await fetch("https://www.reddit.com/api/v1/access_token", {
+  const response = await trackedFetch("sync", "https://www.reddit.com/api/v1/access_token", {
     method: "POST",
     credentials: "omit",
     headers: {
@@ -204,7 +204,7 @@ async function redditAccessToken() {
 }
 
 async function redditApi(path, accessToken) {
-  const response = await fetch("https://oauth.reddit.com" + path, {
+  const response = await trackedFetch("sync", "https://oauth.reddit.com" + path, {
     credentials: "omit",
     headers: { Authorization: `bearer ${accessToken}` },
   });
@@ -254,7 +254,7 @@ async function disconnectReddit() {
   const s = await loadRedditState();
   if (s.refreshToken) {
     // Best effort: tell Reddit to forget the token too.
-    await fetch("https://www.reddit.com/api/v1/revoke_token", {
+    await trackedFetch("sync", "https://www.reddit.com/api/v1/revoke_token", {
       method: "POST",
       credentials: "omit",
       headers: { Authorization: "Basic " + btoa(`${s.clientId}:`), "Content-Type": "application/x-www-form-urlencoded" },

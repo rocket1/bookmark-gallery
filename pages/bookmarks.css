@@ -1907,6 +1907,36 @@ body {
   color: var(--text);
 }
 
+/* ---------- Insights: network use ---------- */
+
+.net-section {
+  margin-top: 32px;
+}
+
+.net-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.net-title {
+  margin: 0;
+  font-size: 17px;
+}
+
+/* Two cards a row (the per-day chart spans both), so no column is left empty. */
+.net-section .charts-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 760px) {
+  .net-section .charts-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .insights-note {
   font-size: 11.5px;
   color: var(--text-muted);
