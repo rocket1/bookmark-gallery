@@ -240,9 +240,14 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   so bump `dataVersion` after changing an extractor. A forced re-fetch's loading marker keeps
   the old record as `previous` (category and `ctx.record` use it), so items don't drop out of a
   view mid-fetch; an aborted fetch restores it. Plugins never touch `innerHTML` with page data.
+  Page HTML is only parsed through `parseHtml()` (plugins: `Packrat.parseHtml`), never a bare `DOMParser`:
+  Chrome logs a CSP violation on the extension's Errors page for every on*= attribute it parses, even in an
+  inert document, so `withoutInlineHandlers()` renames them to `data-on*` first. It's a small tokenizer that
+  follows the HTML spec's tag states; the regex before it missed `title="a > b" onclick=…`, `src="x"onerror=…`,
+  `<svg/onload=…>` and valueless `<a onclick>`.
 - **Recipes view** (`views/recipes.js`): `extract` finds a schema.org Recipe in JSON-LD
   (`@graph`, `mainEntity`, array `@type`) or microdata, reduces everything to plain text
-  (`plainText` via an inert `DOMParser`), keeps only http(s) image URLs, and returns null without
+  (`plainText` via `Packrat.parseHtml`), keeps only http(s) image URLs, and returns null without
   ingredients or steps. Matches `ctx.data(b)` or category "Recipes". Cards are cached per
   record (`entryCache`) so throttled re-renders reuse elements; `syncChildren()` only moves cards
   whose position changed (never `replaceChildren` the grid — re-inserting hundreds of cards

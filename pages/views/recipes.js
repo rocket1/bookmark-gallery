@@ -23,11 +23,9 @@
 
   /* ---------- Extraction (runs on every fetched page) ---------- */
 
-  const htmlParser = new DOMParser(); // documents it makes are inert: no scripts, no image loads
-  // Same as withoutInlineHandlers() in bookmarks.js: renames on*= attributes so Chrome
-  // doesn't log a CSP violation for each one it parses (they could never run anyway).
-  const parseHtml = (s) =>
-    htmlParser.parseFromString(s.replace(/<[^>]+>/g, (tag) => tag.replace(/(\s)on([a-z]+\s*=)/gi, "$1data-on$2")), "text/html");
+  // An inert document (no scripts, no image loads) with on*= attributes renamed, so
+  // Chrome doesn't log a CSP violation for each one (see parseHtml in bookmarks.js).
+  const parseHtml = Packrat.parseHtml;
 
   function clip(s, max) {
     return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;

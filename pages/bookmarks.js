@@ -800,7 +800,7 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
     }
 
     const html = text;
-    const doc = new DOMParser().parseFromString(withoutInlineHandlers(html), "text/html");
+    const doc = parseHtml(html);
 
     const meta = (property) => {
       const el =
@@ -879,13 +879,71 @@ function redditRecord(bookmark, data) {
   };
 }
 
+// An inert document for a page's HTML: scripts don't run, images don't load. View
+// plugins get it as Packrat.parseHtml.
+const htmlParser = new DOMParser();
+function parseHtml(html) {
+  return htmlParser.parseFromString(withoutInlineHandlers(String(html)), "text/html");
+}
+
 // Pages are full of onload=/onerror= attributes. DOMParser's document is inert, so
 // they could never run, but Chrome still checks each one against the extension's
 // CSP while parsing and logs "Executing inline event handler violates…" on the
-// extension's Errors page. Renaming them (inside tags only) first keeps that quiet.
-// Nothing reads on* attributes. pages/views/recipes.js has a copy for its own parsing.
+// extension's Errors page (one entry per attribute). Renaming them to data-on* first
+// keeps that quiet; nothing reads on* attributes. This walks tags the way the HTML
+// tokenizer does: the regex it replaced missed a handler after a ">" inside a quoted
+// value (title="a > b" onclick=…), straight after a quote or slash (src="x"onerror=…,
+// <svg/onload=…>), or with no value (<a onclick>).
+const HTML_OPEN = /<(?:(!--)|[!?]|(\/?)([a-z][^\t\n\f\r />]*))/gi;
+const HTML_ATTRIBUTE = /([\t\n\f\r /]*)(?:([^\t\n\f\r />][^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"?|'[^']*'?|[^\t\n\f\r >]*))?)?/y;
+const HTML_COMMENT_END = /-?>|[\s\S]*?--!?>/y;
+// Elements whose content is text, not tags, each with its end tag. Not noscript:
+// DOMParser runs with scripting off, so what's inside one is parsed as tags.
+const HTML_RAW_TEXT = new Map(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes"]
+  .map((name) => [name, new RegExp(`</${name}[\\t\\n\\f\\r />]`, "gi")]));
+
 function withoutInlineHandlers(html) {
-  return html.replace(/<[^>]+>/g, (tag) => tag.replace(/(\s)on([a-z]+\s*=)/gi, "$1data-on$2"));
+  const parts = [];
+  let copied = 0;
+  HTML_OPEN.lastIndex = 0;
+  for (let open; (open = HTML_OPEN.exec(html)); ) {
+    let at = HTML_OPEN.lastIndex;
+    if (open[1]) { // <!-- comment -->
+      HTML_COMMENT_END.lastIndex = at;
+      if (!HTML_COMMENT_END.test(html)) break;
+      HTML_OPEN.lastIndex = HTML_COMMENT_END.lastIndex;
+      continue;
+    }
+    if (open[3] === undefined) { // <!doctype …>, <?…>: up to the next ">"
+      const end = html.indexOf(">", at);
+      if (end < 0) break;
+      HTML_OPEN.lastIndex = end + 1;
+      continue;
+    }
+    for (;;) {
+      HTML_ATTRIBUTE.lastIndex = at;
+      const attribute = HTML_ATTRIBUTE.exec(html);
+      at = HTML_ATTRIBUTE.lastIndex;
+      if (!attribute[2]) break; // at the ">" (or the end)
+      if (/^on[a-z]/i.test(attribute[2])) {
+        const nameAt = attribute.index + attribute[1].length;
+        parts.push(html.slice(copied, nameAt), "data-");
+        copied = nameAt;
+      }
+    }
+    const rawEnd = !open[2] && HTML_RAW_TEXT.get(open[3].toLowerCase());
+    if (rawEnd) {
+      rawEnd.lastIndex = at + 1;
+      const close = rawEnd.exec(html);
+      if (!close) break;
+      HTML_OPEN.lastIndex = close.index;
+    } else {
+      HTML_OPEN.lastIndex = at + 1;
+    }
+  }
+  if (!parts.length) return html;
+  parts.push(html.slice(copied));
+  return parts.join("");
 }
 
 function resolveUrl(maybeRelative, baseUrl) {
@@ -4241,7 +4299,7 @@ function registerView(def) {
   viewsById.set(id, view);
 }
 
-window.Packrat = Object.freeze({ registerView });
+window.Packrat = Object.freeze({ registerView, parseHtml });
 
 // What a plugin gets to work with. Records are the same objects the rest of
 // the page uses, so plugins must treat them as read-only.

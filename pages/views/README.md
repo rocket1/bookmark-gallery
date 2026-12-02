@@ -61,6 +61,10 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
 
 - **Page data is untrusted.** Put it in the DOM with `textContent` only, never
   `innerHTML`; accept only `http:`/`https:` URLs for images and links.
+- To read HTML out of page data (JSON-LD fields often hold some), use
+  `Packrat.parseHtml(html)`: an inert document (no scripts, no image loads), like the `doc`
+  `extract()` gets. Not a bare `DOMParser`: Chrome logs an error on the extension's Errors
+  page for every `onclick=`/`onerror=` attribute it parses, and `parseHtml` renames them first.
 - `extract()` runs on *every* fetched page, so keep it fast and return `null` for
   pages that aren't yours. Keep results small — they're stored with each bookmark.
 - Fetches you trigger only run while your tab is on screen, max one per host.
