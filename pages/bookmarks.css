@@ -1390,8 +1390,9 @@ body {
 }
 
 /* The row's icon group (details, re-fetch, remove): only while the row is hovered, or a
-   keyboard user is on one of its buttons. It keeps its space while hidden, so titles
-   don't re-wrap on hover. */
+   keyboard user is on one of its buttons. :focus-visible, not :focus-within: closing the
+   details card puts focus back on ?, and after a mouse click that kept the icons showing
+   until the next click. It keeps its space while hidden, so titles don't re-wrap on hover. */
 .row-actions {
   display: flex;
   align-items: center;
@@ -1401,7 +1402,7 @@ body {
 }
 
 .row:hover .row-actions,
-.row:focus-within .row-actions {
+.row:has(:focus-visible) .row-actions {
   opacity: 1;
 }
 

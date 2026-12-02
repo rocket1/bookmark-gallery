@@ -273,7 +273,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   "authentication".
 - **Bookmark card** (`#bm-card-overlay`, `openBookmarkCard`): a list row's click still opens the
   site; the ? icon (`.row-info`, first in the row's `.row-actions` group: ? / re-fetch / remove, made by
-  `rowActionButton()` from the `ROW_ICONS` outlines; shown on row hover/focus, always on touch screens, and
+  `rowActionButton()` from the `ROW_ICONS` outlines; shown on row hover or keyboard focus — `:has(:focus-visible)`,
+  not `:focus-within`, since closing the card refocuses ? and they'd stick after a mouse click — always on touch screens, and
   keeping its space while hidden so titles don't re-wrap) opens a details
   dialog (image, description, folder, dates, status, tags, AI analysis). A fetch completing
   for the shown bookmark re-renders the card.
