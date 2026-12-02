@@ -2,7 +2,7 @@
 
 A Firefox (MV2) and Chrome (MV3) WebExtension that reads all bookmarks and shows them in a
 full-tab page with tabs: Bookmarks (virtual list, grouping, sorting, search,
-category filter), Insights (pie charts + top-10 tables), Images (masonry of image
+tag filter), Insights (charts + top-10 tables), Images (masonry of image
 bookmarks), view-plugin tabs (currently Recipes), and Clean up (duplicates, broken
 links, restorable trash).
 
@@ -58,8 +58,10 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `loadStorage()` at startup so reads stay synchronous; writes are fire-and-forget.
   - `bmgallery::og::<url>` — Open Graph records, mirrored in the `ogCache` Map. `status`
     is one of `ok | error | skipped | loading` (`loading` is in-memory only).
-  - `bmgallery::prefs` — `{ groupMode, expandedDomains, sortMode }`.
+  - `bmgallery::prefs` — `{ viewMode, expandedDomains, expandedFolders, sortMode, tagMatch, theme }`.
   - `bmgallery::trash` — removed-bookmark batches (see below).
+  - `bmgallery::tags::<url>` — `{ tags, removed, ai? }`, Packrat's own tags (see "Tags"). Entries under
+    `bmgallery::labels::` (an unreleased build) are moved over by `loadStorage()`.
   - Old `localStorage` cache entries are migrated once by `migrateLocalStorageCache()`.
 - **Fetch queue** (`enqueueFetch` / `pumpQueue`): max 4 concurrent, max 1 per hostname
   (avoids HTTP 429), 429s retry twice with 2s/4s backoff, 8s timeout.
@@ -99,8 +101,10 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `expandedFolders`): `folders` walks `bookmarkTree` (the raw `getTree()` root) in Firefox's
   order — loose bookmarks and nested folders, indented by depth (`FOLDER_INDENT_PX`), sort
   menu disabled. While a filter is active only folders with matches are shown, force-opened.
-- **Categories** (`detectCategory`): direct image URL → JSON-LD types → `og:type` →
-  domain rules → keyword rules → "Other". Unfetched bookmarks get a URL/domain/title-only guess.
+- **Page type** (`detectCategory`, "category" internally; users never see the word): direct image URL →
+  JSON-LD types → `og:type` → domain rules → keyword rules → "Other". Unfetched bookmarks get a
+  URL/domain/title-only guess. Shown only as an automatic tag (`TYPE_TAGS`, see "Tags"); the Images tab,
+  view plugins (`ctx.category`) and Smart cleanup still use it.
 - **Images tab**: bookmarks whose category is "Images"; the image is the URL itself
   (direct links) or the page's `og:image` (needs a page fetch first). A card is only
   placed once the image's size is known: `probeImageSize` streams the file just far
@@ -164,7 +168,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
 - **Trash items** have an optional `kind`: absent = bookmark, `"folder"`, `"separator"`,
   `"moved"` (Smart cleanup — the bookmark still exists; restoring moves it back).
 - **Smart cleanup** (`runSmartCleanup`): moves bookmarks into Other Bookmarks › `Smart Cleanup` ›
-  `<category>` (`SMART_CATEGORY_ORDER`, "Other" → `Uncategorized`), recording each one's
+  `<page-type tag, capitalised>` (`SMART_FOLDER_ORDER`; none, or a hidden one → `Untagged`; an existing
+  folder with the old category name in `SMART_LEGACY_TITLES` is reused), recording each one's
   original `parentId`/`index` as a `kind: "moves"` batch (`createdFolders` are removed again
   after a full undo if empty). Scope `loose` = direct children of Menu/Other/Mobile; `everything`
   = all; toolbar items and anything already under Smart Cleanup are never moved.
@@ -190,14 +195,15 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   clicks on its non-focusable parts stay inside). The list is right-aligned to the button and capped
   at the window width (it used to stick out and scroll the page sideways). `placement: "tab"` still
   works for plugins (a `.tab-btn` prepended to `.tab-nav`), but nothing uses it.
-- **List controls**: filters (search box with the "N of M" count inside it, category, sort, `Clear`
-  shown while a filter is active) · `.controls-sep` · layout switch (List / Domains / Folders) and one
+- **List controls**: filters (search box with the "N of M" count inside it, tag filter, sort, `Clear`
+  shown while a filter is active). The tag button has a fixed width and Clear keeps its space while idle
+  (`.is-idle`, `visibility: hidden`): the search box grows to fill the row, so anything after it changing
+  width would shift the tag menu sideways while ticking · `.controls-sep` · layout switch (List / Domains / Folders) and one
   `#expand-toggle-btn` ("Collapse all" while any group in that layout is open, else "Expand all";
   `updateExpandToggle()` runs in every `rebuildDisplayList`) · "Refresh previews" at the far end,
   which wipes the whole preview cache, so it goes through `confirmClick`.
-- **Files filters**: the list's category menu has a "Files" group, PDFs (`kind:pdf`: `.pdf` path or arXiv
-  `/pdf/`) and Local files (`kind:local`: `file:` URLs), matched by address in `matchesKind()`, not by
-  category. A list-row click goes through `openOrCopy()`: browsers refuse to let add-ons open `file:`
+- **Files**: PDFs (`.pdf` path or arXiv `/pdf/`) and local files (`file:` URLs) get the automatic tags
+  `pdf` / `local file` from their address (`kindTagsOf()`, memoized per URL). A list-row click goes through `openOrCopy()`: browsers refuse to let add-ons open `file:`
   URLs (Firefox always; Chrome without "Allow access to file URLs"), so it copies the address and says
   so. Non-web rows say "Local file" + the path (`nonWebLabel` / `localFilePath`) rather than the cached
   "bookmarklet" text.
@@ -246,20 +252,48 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   Its stdout is the message pipe, so never `console.log` there. `#ai-stop-btn` (`stopHelper`, Insights only)
   POSTs the `shutdown` task (`tasks/shutdown.js`: answers, then exits) and shows only when the helper lists
   that task. "Your collection, described"
-  (`#ai-card`) POSTs `collectCategorySummary()` (aggregate category/domain counts only, never
+  (`#ai-card`) POSTs `collectTagSummary()` (aggregate tag/domain counts only, never
   URLs or titles) to `/v1/tasks/describe-collection` **only on button press**, never automatically.
   The result is saved under `bmgallery::helper::describe` and rendered with `textContent`. Server:
   `lib/app.js` is a tiny `use(ctx, next)` middleware chain + `task(name, fn)` router;
   `middleware/security.js` must stay first in the chain after the logger (Host + extension-Origin checks, since it spends the
   user's API credits); `middleware/claude.js` puts `ctx.ai.ask()` on the context. Keep
-  `docs/PRIVACY.md` in step if a task sends anything new. `describe-site` (bookmark card) sends one
-  bookmark's url/title/description/category; the server reads the page (`lib/read-page.js`, honest
-  UA, 2 MB/10 s caps, bot checks → metadata only) and returns `{ text, model, source }`. Saved per
-  url under `bmgallery::aisite::<url>` (`siteDescriptions`).
+  `docs/PRIVACY.md` in step if a task sends anything new. `analyze-site` (bookmark card, "Analyze with
+  AI", `analyzeSite()`) sends one bookmark's url/title/description, `autoTags` and `typedTags()` as `tags`, plus
+  `tagVocabulary()` (top `MAX_TAG_VOCABULARY` added-tag names + counts, no URLs; automatic tags are left
+  out because the AI is asked for topics, not page types); the server reads the page (`lib/read-page.js`,
+  honest UA, 2 MB/10 s caps, bot checks → metadata only), asks with a JSON `schema` (`ctx.ai.ask({ schema })`
+  → structured outputs → `{ data }`), and returns `{ text, kind, audience, author, published, points, tags,
+  model, source }`. Saved per url under `bmgallery::aisite::<url>` (`siteDescriptions`; older records are
+  `{ text }` only); its tags go through `applySuggestedTags()`. Pages are read without cookies, so gates are
+  common: `read-page.js` drops short sign-in/cookie/JavaScript notices (`GATE`), the schema's `content_visible`
+  catches the rest, and either makes `source` "metadata" with no key points (forced in code; models still
+  wrote title-restating points when only told). The prompt tells it to tag what a site is *for* (a tax portal:
+  taxes, government), never page mechanics (login, authentication, cookies): it tagged a cookie wall
+  "authentication".
 - **Bookmark card** (`#bm-card-overlay`, `openBookmarkCard`): a list row's click still opens the
-  site; the small "info" button after its title (`.row-info`, shown on row hover/focus) opens a details
-  dialog (image, description, folder, dates, category, status, AI description). A fetch completing
+  site; the ? icon (`.row-info`, first in the row's `.row-actions` group: ? / re-fetch / remove, made by
+  `rowActionButton()` from the `ROW_ICONS` outlines; shown on row hover/focus, always on touch screens, and
+  keeping its space while hidden so titles don't re-wrap) opens a details
+  dialog (image, description, folder, dates, status, tags, AI analysis). A fetch completing
   for the shown bookmark re-renders the card.
+- **Tags** (Packrat's own; extensions can't read or set Firefox tags; they replaced categories): `tagsOf(b)` =
+  automatic tags (`autoTagsOf`: the page type via `TYPE_TAGS`, "Other" → none, plus `kindTagsOf`) then added
+  ones (`addedTags`, typed in the card or from the AI). Added tags and hidden automatic ones are stored per URL
+  in `tagsByUrl` (`{ tags, removed, ai }`), so duplicates share them; automatic ones are computed, never stored.
+  `ai` lists the added tags the AI picked: a new analysis replaces those (typed ones always stay; typing an AI
+  pick makes it the person's). Entries saved before `ai` existed count as all typed.
+  `normalizeTag()` (lowercase, ≤ 40 chars) must match the server's copy in `tasks/analyze-site.js`. Card
+  chips (`renderCardTags`; automatic ones are `.tag-chip.auto`, drawn quieter) filter the list on click
+  (`showTag`) or remove with × → `removed`, which hides an automatic tag and stops `applySuggestedTags()`
+  re-adding it; typing it back clears that. AI tags are applied straight away. Filter: `#tag-filter`, a button
+  over a checkbox menu; `selectedTags` must **all** match, or with `tagMatch` "some" (`#tag-filter-match`, the
+  select inside the menu's hint; saved in prefs) at least one. Ticking only ticks (the user asked for that: an
+  earlier version hid tags that would leave nothing, and the list collapsing under the click felt broken):
+  rows, order and whole-collection counts (`tagOptionCounts`) are fixed in `openTagFilter()`, and only the
+  find box narrows them. `renderTagFilter()` runs on every `applyFilters`; rows are reused (`tagOptionEls`)
+  and never detached while shown, so a focused checkbox keeps focus. Search matches tags. Insights "Top tags" (`renderTopTags`) is a bar list, not a pie:
+  a bookmark can have several.
 - **Site icons** ("Domains" layout headers via `domainIconEl`, and list-row thumbnails with no preview image, via `attachSiteIcon`; `resolveSiteIcon` resolves each host once): the page's declared icon
   (`record.icon` via `pageIcon()`, collected per host in `domainIcons`), else
   `https://<host>/favicon.ico`, else a letter placeholder. Never a third-party favicon service

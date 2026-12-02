@@ -35,17 +35,19 @@ once uploaded to AMO — never change it after the first submission.
 > Packrat turns your bookmarks into something you can actually browse.
 >
 > **Bookmarks** — every bookmark in one fast list with the page's title, description
-> and preview image. Search, filter by category, sort by date or title, or group
+> and preview image. Search, filter by tags, sort by date or title, or group
 > by website (with each site's icon) or by your own folders. Hover a bookmark and
 > click "info" for a details card: preview image, description, folder, date added,
-> category and link status. Handles collections of 30,000+ bookmarks.
+> link status and tags. Every bookmark gets automatic tags for its type of page
+> (recipes, articles, video, shopping, code…), and you can add your own. Handles
+> collections of 30,000+ bookmarks.
 >
 > **Views** — the same collection, shown for what it is:
 > • Images — a masonry wall of every image you've saved.
 > • Videos — your saved videos as thumbnail cards.
 > • Recipes — your saved recipes as recipe cards with photo, time, rating and
 >   servings; open one for the ingredients and step-by-step method.
-> Saved PDFs and files on your computer are one click away in the category filter.
+> Saved PDFs and files on your computer are one click away in the tag filter.
 >
 > **Insights** — how many bookmarks you have and since when, what you saved each
 > year, which links have died (and how link rot grows with age), why links fail,
@@ -53,7 +55,7 @@ once uploaded to AMO — never change it after the first submission.
 >
 > **Clean up** — find duplicates (ignoring http/https, www, tracking parameters),
 > broken links and empty folders, or let Smart cleanup file loose bookmarks into
-> folders by category. Everything removed goes to a trash and can be restored to
+> folders by type of page. Everything removed goes to a trash and can be restored to
 > its original folder and position; every Smart cleanup move can be undone.
 >
 > **Themes** — eleven color schemes, dark and light, or follow your system setting.
@@ -68,7 +70,7 @@ once uploaded to AMO — never change it after the first submission.
 >
 > **Optional AI descriptions** — if you run the open-source Packrat helper
 > on your own computer with your own Anthropic API key, a button can describe your
-> collection or a single bookmark. Nothing is sent unless you press it, and the
+> collection, or analyze a single bookmark and give it tags. Nothing is sent unless you press it, and the
 > extension works fully without the helper.
 >
 > Open source: https://github.com/rocket1/bookmark-gallery
@@ -162,9 +164,10 @@ to the sites the user bookmarked.
 > or a bookmark's info card opens. That is an optional helper server the user can run
 > on their own computer (`server/` in the repository; not part of this package). If it
 > isn't running, nothing else happens. If it is, the "Describe my bookmarks" and
-> "Describe with AI" buttons POST to it, only when pressed. The first sends aggregate
-> category and site counts; the second sends one bookmark's address, title,
-> description and category. The responses are shown as plain text via textContent.
+> "Analyze with AI" buttons POST to it, only when pressed. The first sends aggregate
+> tag and site counts; the second sends one bookmark's address, title,
+> description and tags, plus the names of up to 300 tags used in the
+> collection (no addresses). Tags it returns are stored in storage.local. The responses are shown as plain text via textContent.
 > "Stop helper" POSTs an empty request that makes the helper quit. Nothing goes to the developer.
 >
 > The optional `nativeMessaging` permission is requested only when the user presses "Start helper"

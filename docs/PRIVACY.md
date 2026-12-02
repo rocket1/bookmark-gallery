@@ -31,7 +31,9 @@ or start "Check remaining" yourself.
 Everything is kept in the browser's own extension storage on your device:
 
 - previews read from your bookmarked pages (title, description, image address,
-  category, and recipe details for recipe pages);
+  type of page, and recipe details for recipe pages);
+- tags you give your bookmarks (typed yourself, or picked by the optional helper), and
+  which automatic tags you removed;
 - descriptions written by the optional local helper, if you used it;
 - if you connect Reddit: your Reddit username, the sign-in token Reddit gives the extension,
   the Reddit app ID you entered, and the IDs of saved items already brought in (so ones you
@@ -51,15 +53,18 @@ you open Insights, the extension checks whether a helper is running at `127.0.0.
 computer only). If none is, nothing else happens.
 
 If one is running and you press **Describe my bookmarks**, the extension sends that helper
-counts of your bookmarks' categories and sites. It doesn't send any addresses or titles.
+counts of your bookmarks' tags (the automatic ones and the ones you or the helper added, up to
+60) and sites. It doesn't send any addresses or titles.
 The helper you run then sends those counts to Anthropic's API, using your own API key, to write
 the description, so Anthropic's privacy terms apply to that request. The extension never sends
 anything to the helper unless you press the button, and the developer receives nothing.
 
-In a bookmark's details card, **Describe with AI** sends that one bookmark's address, title,
-description and category to the helper. The helper then reads that page itself (an anonymous
-request, like the extension's own preview check) and sends the details and the page's text to
-Anthropic's API to write a short description. Nothing is sent until you press the button.
+In a bookmark's details card, **Analyze with AI** sends that one bookmark's address, title,
+description and tags to the helper, along with the names of the tags you've added across your
+bookmarks (up to 300, with how many bookmarks have each, but no addresses), so it can reuse
+them. The helper then reads that page itself (an anonymous request, like the extension's own
+preview check) and sends the details and the page's text to Anthropic's API, which writes a
+short analysis and picks tags. Nothing is sent until you press the button.
 
 Once the helper has run, the extension shows a **Start helper** button when it isn't running. If
 you've also installed the helper's launcher (part of the same source code), pressing it starts the

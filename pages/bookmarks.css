@@ -545,7 +545,7 @@ body {
     display: none;
   }
 
-  #category-filter,
+  .tag-filter,
   #sort-select {
     flex: 1 1 140px;
     min-width: 0;
@@ -572,7 +572,7 @@ body {
   display: none;
 }
 
-#category-filter,
+.tag-filter-btn,
 #sort-select {
   padding: 9px 10px;
   border-radius: 8px;
@@ -583,10 +583,186 @@ body {
 }
 
 #search-input:focus,
-#category-filter:focus,
+.tag-filter-btn:focus-visible,
 #sort-select:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+/* ---------- Tag filter: a button over a menu of checkboxes ---------- */
+
+.tag-filter {
+  position: relative;
+  display: flex;
+}
+
+/* A fixed width (long labels end in "…"), so ticking tags never moves the
+   button, or the menu hanging from it. */
+.tag-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 200px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tag-filter-btn.active {
+  border-color: var(--accent);
+}
+
+.tag-filter-btn:focus-visible {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.tag-filter-prefix {
+  color: var(--text-muted);
+}
+
+.tag-filter-btn:not(.active) .tag-filter-prefix {
+  display: none;
+}
+
+.tag-filter-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-filter-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  width: 280px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--popover);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 18px 44px var(--shadow-lg), 0 2px 8px var(--shadow);
+}
+
+.tag-filter-menu[hidden] {
+  display: none;
+}
+
+.tag-filter-menu:focus {
+  outline: none;
+}
+
+.tag-filter-search {
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.tag-filter-search:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.tag-filter-hint,
+.tag-filter-empty {
+  margin: 0 4px;
+  font-size: 11.5px;
+  color: var(--menu-hint);
+}
+
+.tag-filter-empty[hidden] {
+  display: none;
+}
+
+/* "all" / "some" inside the hint sentence. */
+.tag-filter-match {
+  margin: 0 1px;
+  padding: 1px 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tag-filter-match:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.tag-filter-options {
+  display: flex;
+  flex-direction: column;
+  max-height: min(340px, 50vh);
+  overflow-y: auto;
+}
+
+.tag-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tag-option:hover,
+.tag-option:has(:focus-visible) {
+  background: var(--popover-hover);
+}
+
+.tag-option input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.tag-option-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-option-count {
+  color: var(--menu-hint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tag-filter-clear {
+  align-self: flex-start;
+}
+
+.tag-filter-clear[hidden] {
+  display: none;
+}
+
+/* Clear, while no filter is on: invisible (and so not clickable or focusable) but still
+   taking its space, so turning a filter on doesn't squeeze the search box and shift the
+   tag filter sideways. */
+#clear-filters-btn.is-idle {
+  visibility: hidden;
+}
+
+/* Narrow windows: the filter shares a row with the sort menu (see .list-controls above). */
+@media (max-width: 760px) {
+  .tag-filter-btn {
+    width: 100%;
+    max-width: none;
+  }
 }
 
 /* Separates the filters from the layout switch. */
@@ -883,39 +1059,6 @@ body {
   text-overflow: ellipsis;
 }
 
-/* "info" next to the title: opens the details card (the row itself opens the site). */
-.row-info {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: none;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.4;
-  cursor: pointer;
-  opacity: 0; /* only while the row is hovered (or focused from the keyboard) */
-  transition: opacity 0.12s ease;
-}
-
-.row:hover .row-info,
-.row:focus-within .row-info {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .row-info { opacity: 1; } /* touch screens can't hover */
-}
-
-.row-info:hover,
-.row-info:focus-visible {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  outline: none;
-}
 
 /* ---------- Bookmark details card ---------- */
 
@@ -1055,7 +1198,7 @@ body {
   display: none;
 }
 
-.bm-card-ai h3 {
+.bm-card-section-title {
   margin: 0 0 8px;
   font-size: 12px;
   font-weight: 700;
@@ -1069,6 +1212,112 @@ body {
   font-size: 14.5px;
   line-height: 1.6;
   white-space: pre-wrap;
+}
+
+.bm-card-ai-facts {
+  margin: 12px 0 0;
+}
+
+.bm-card-ai-facts[hidden] {
+  display: none;
+}
+
+.bm-card-ai-points {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.bm-card-ai-points li + li {
+  margin-top: 4px;
+}
+
+/* Tags: chips (name filters the list, × removes) plus a field to add one. Automatic ones are quieter. */
+.bm-card-tags {
+  margin: 0 0 18px;
+}
+
+.tag-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-chips[hidden] {
+  display: none;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+
+.tag-chip button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tag-chip-name {
+  padding: 4px 4px 4px 10px;
+  color: var(--text);
+}
+
+.tag-chip-name:hover {
+  text-decoration: underline;
+}
+
+.tag-chip-remove {
+  padding: 4px 9px 4px 4px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.tag-chip-remove:hover {
+  color: var(--text);
+}
+
+.tag-chip.auto {
+  background: transparent;
+}
+
+.tag-chip.auto .tag-chip-name {
+  color: var(--text-muted);
+}
+
+.tag-input {
+  min-width: 10em;
+  padding: 5px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.tag-input:focus {
+  outline: none;
+  border-style: solid;
+  border-color: var(--accent);
 }
 
 .row-meta {
@@ -1109,11 +1358,6 @@ body {
   color: var(--text-muted);
 }
 
-.status-pill.ok {
-  color: var(--success);
-  border-color: var(--success);
-}
-
 .status-pill.error {
   color: var(--error);
   border-color: var(--error);
@@ -1145,13 +1389,68 @@ body {
   cursor: default;
 }
 
-.row-remove {
-  font-size: 13px;
-  opacity: 0.55;
+/* The row's icon group (details, re-fetch, remove): only while the row is hovered, or a
+   keyboard user is on one of its buttons. It keeps its space while hidden, so titles
+   don't re-wrap on hover. */
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
 }
 
-.row-remove:hover {
+.row:hover .row-actions,
+.row:focus-within .row-actions {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .row-actions { opacity: 1; } /* touch screens can't hover */
+}
+
+.row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.row-action svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.row-action:hover,
+.row-action:focus-visible {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  outline: none;
+}
+
+.row-action:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.row-info:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.row-action-remove:hover {
+  color: var(--error);
   background: color-mix(in srgb, var(--error) 15%, transparent);
 }
 
@@ -1783,7 +2082,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.smart-chip.uncategorized {
+.smart-chip.untagged {
   border-style: dashed;
 }
 

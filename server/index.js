@@ -13,7 +13,7 @@ import { jsonBody } from "./middleware/json-body.js";
 import { logger } from "./middleware/logger.js";
 import { claude } from "./middleware/claude.js";
 import { describeCollection } from "./tasks/describe-collection.js";
-import { describeSite } from "./tasks/describe-site.js";
+import { analyzeSite } from "./tasks/analyze-site.js";
 import { shutdown } from "./tasks/shutdown.js";
 
 // Must match HELPER_URL in pages/bookmarks.js.
@@ -39,7 +39,7 @@ const app = createApp({ version })
   .use(jsonBody())
   .use(claude({ model: process.env.BG_MODEL || "claude-opus-5-5" }))
   .task("describe-collection", describeCollection)
-  .task("describe-site", describeSite)
+  .task("analyze-site", analyzeSite)
   .task("shutdown", shutdown({ onStop: () => quit("Stopped from Packrat.") }));
 
 await app.listen(PORT, HOST);

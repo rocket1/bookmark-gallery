@@ -3,11 +3,18 @@
 An optional local Node server. When it's running, the extension detects it and turns on features
 that need it. Nothing runs until you press a button.
 
-- **Insights › "Your collection, described"** (`describe-collection`): sends aggregate category and
+- **Insights › "Your collection, described"** (`describe-collection`): sends aggregate tag and
   site counts (no URLs or titles). Claude writes a short paragraph about the collection.
-- **Bookmark card › "Describe with AI"** (`describe-site`): sends one bookmark's address, title,
-  description and category. The helper reads the page itself (`lib/read-page.js`) and Claude
-  describes it. If the page can't be read, the description uses the saved details alone.
+- **Bookmark card › "Analyze with AI"** (`analyze-site`): sends one bookmark's address, title,
+  description and tags (its automatic page-type ones apart from the added ones), plus the names
+  (and counts) of the 300 most-used added tags in the collection, no addresses. The helper reads
+  the page itself (`lib/read-page.js`) and Claude answers in a fixed JSON shape: summary, kind,
+  audience, author/date when stated, key points, and topic tags, reusing existing ones where they
+  fit. The extension adds the tags to the bookmark, replacing the ones the AI picked last time
+  (tags you typed always stay). The page is fetched without your cookies, so it's often a sign-in
+  or cookie screen: short ones are treated as unreadable, and Claude flags longer ones
+  (`content_visible`). Either way the analysis is then based on the saved details, with no key
+  points. If the page can't be read, the analysis uses the saved details alone.
 - **Insights › "Stop helper"** (`shutdown`): sends nothing. The helper answers, then quits,
   however it was started.
 
@@ -73,7 +80,7 @@ unless `.env` sets it.
 ```sh
 curl -s localhost:41777/v1/health
 curl -s localhost:41777/v1/tasks/describe-collection -H 'Content-Type: application/json' \
-  -d '{"bookmarkCount":3,"checkedCount":3,"categories":[["Recipes",2],["Music",1]],"domains":[["seriouseats.com",2]]}'
+  -d '{"bookmarkCount":3,"checkedCount":3,"untaggedCount":0,"tags":[["recipes",2],["sous vide",2],["music",1]],"domains":[["seriouseats.com",2]]}'
 ```
 
 ## Adding middleware and tasks
@@ -86,6 +93,7 @@ const app = createApp({ version })
   .use(localOnly({ port: PORT }))   // Host/Origin checks (keep this early)
   .use(jsonBody())                  // ctx.body = parsed JSON
   .use(claude())                    // ctx.ai.ask({ system, prompt }) → { text, model }
+                                    // …or ask({ …, schema }) → { data, model } (structured outputs)
   .task("describe-collection", describeCollection);
 ```
 

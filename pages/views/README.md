@@ -51,7 +51,7 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
 | `ctx.data(b)` | What this view's `extract()` returned for the page, or `null`. |
 | `ctx.ensureData(b)` | Queue a fetch if the bookmark is unchecked, or a re-fetch if it was checked before this `extract()` version. Call it for the bookmarks you show. |
 | `ctx.isPending(b)` | True while its page is queued or loading. |
-| `ctx.category(b)`, `ctx.hostname(url)` | Same category guess and hostname the rest of the app uses. |
+| `ctx.category(b)`, `ctx.hostname(url)` | The app's page-type guess (`"Video"`, `"Recipes"`, `"Images"`, … or `"Other"`; users see it as an automatic tag) and the hostname. |
 | `ctx.plural(n, "thing")`, `ctx.formatDate(ts)` | Formatting helpers. |
 | `ctx.isActive()`, `ctx.scheduleRender()` | Whether the tab is showing; ask for a throttled re-render. |
 | `ctx.open(b)` | Open the bookmark in a new tab. Resolves `false` if the browser refused (e.g. `file:` URLs in Firefox). |

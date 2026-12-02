@@ -31,13 +31,14 @@ const FOLDER_REMAP_KEY = "bmgallery::folderRemap"; // deleted folder id -> id of
 const STAGING_TITLE = "Packrat — removing…";
 // Staging folders left under earlier names still count as staging.
 const STAGING_TITLES = new Set([STAGING_TITLE, "Bookmark Gallery — removing…"]);
-// Smart cleanup files bookmarks into Other Bookmarks › Smart Cleanup › <category>.
+// Smart cleanup files bookmarks into Other Bookmarks › Smart Cleanup › <page-type tag>.
 const SMART_ROOT_TITLE = "Smart Cleanup";
-const UNCATEGORIZED_TITLE = "Uncategorized";
-const SMART_CATEGORY_ORDER = [
-  "Recipes", "News & Articles", "Video", "Images", "Music", "Social Media", "Shopping",
-  "Code & Dev", "Reference & Docs", "Forum", "Blog", UNCATEGORIZED_TITLE,
-];
+const UNTAGGED_TITLE = "Untagged";
+// Folders it made before tags replaced categories had these names; it keeps filling those.
+const SMART_LEGACY_TITLES = new Map([
+  ["Articles", "News & Articles"], ["Code", "Code & Dev"], ["Reference", "Reference & Docs"],
+  ["Social media", "Social Media"], [UNTAGGED_TITLE, "Uncategorized"],
+]);
 let SMART_LOOSE_PARENTS = new Set(); // the built-in folders except the toolbar (Menu, Other, Mobile)
 const PENDING_REMOVAL_KEY = "bmgallery::pendingRemoval"; // { folderId, batchId } while a staging folder exists
 const STAGING_FLUSH = 500; // delete the staging folder after this many moves
@@ -63,7 +64,10 @@ const HELPER_RESULT_KEY = "bmgallery::helper::describe"; // last "describe my co
 const HELPER_SEEN_KEY = "bmgallery::helper::seen";       // set once the helper has answered here
 // Native messaging host that starts the helper (server/launcher). Must match HOST_NAME in install.js.
 const HELPER_HOST = "io.github.rocket1.packrat_helper";
-const SITE_DESC_PREFIX = "bmgallery::aisite::";          // url -> AI description of that site
+const SITE_DESC_PREFIX = "bmgallery::aisite::";          // url -> AI analysis of that site
+const TAGS_PREFIX = "bmgallery::tags::";                 // url -> { tags, removed, ai? } (Packrat's own tags)
+const OLD_LABELS_PREFIX = "bmgallery::labels::";         // the same, from the unreleased "labels" build; moved on load
+const MAX_TAG_VOCABULARY = 300;                          // most-used added tags sent along with "Analyze with AI"
 
 // Query params that only track where a click came from — ignored when
 // deciding whether two bookmarks point at the same page.
@@ -103,25 +107,37 @@ const KEYWORD_CATEGORY_RULES = [
   { category: "News & Articles", pattern: /\bbreaking news\b/i },
 ];
 
+// The page-type guess (detectCategory) is only shown as an automatic tag; "Other" gives none.
+// In Smart cleanup's folder order.
+const TYPE_TAGS = new Map([
+  ["Recipes", "recipes"], ["News & Articles", "articles"], ["Video", "video"], ["Images", "images"],
+  ["Music", "music"], ["Social Media", "social media"], ["Shopping", "shopping"], ["Code & Dev", "code"],
+  ["Reference & Docs", "reference"], ["Forum", "forum"], ["Blog", "blog"],
+]);
+// Automatic tags for kinds of file, matched by address (see kindTagsOf).
+const KIND_TAGS = ["pdf", "local file"];
+
 /* ============================================================
    State
    ============================================================ */
 
 let allBookmarks = [];        // full flattened list, fixed order
-let filteredBookmarks = [];   // after search + category filter
+let filteredBookmarks = [];   // after search + tag filter
 let displayList = [];         // what the virtual scroller renders: bookmark rows and/or group headers
 let ogCache = new Map();      // in-memory mirror of browser.storage.local, url -> record
 let imageDims = new Map();    // image url -> { w, h, at } or { failed: true, at }
 let domainIcons = new Map();  // hostname -> icon URL a fetched page of that site declared
-let siteDescriptions = new Map(); // url -> { text, model, at, source } from the local helper (persisted)
+let siteDescriptions = new Map(); // url -> { text, kind, audience, author, published, points, model, at, source } from the helper (persisted; older ones are text only)
+let tagsByUrl = new Map();        // url -> { tags, removed, ai? } (persisted; removed = hidden automatic tags, and ones the AI won't add back; ai = which tags came from the AI)
 
 let viewMode = "list";        // "list" | "domain" | "folders"
 let expandedDomains = new Set();
 let expandedFolders = null;   // Folders view; defaults to Menu + Toolbar once the roots are known
 let bookmarkTree = null;      // root node from getTree(), for the Folders view
-let filterActive = false;     // search text or category filter in use
+let filterActive = false;     // search text or tag filter in use
 let rowOffsets = [0];         // rowOffsets[i] = top of displayList[i]; last entry = total height
-let categoryFilterValue = "all";
+let selectedTags = new Set(); // tag filter
+let tagMatch = "all";          // "all": bookmarks need every selected tag; "some": at least one (persisted)
 let sortMode = "default";
 
 let trash = [];                    // removed-bookmark batches, newest first (persisted)
@@ -159,7 +175,15 @@ const visibleRowsEl = document.getElementById("visible-rows");
 const stickyHeaderEl = document.getElementById("sticky-header");
 const filterCount = document.getElementById("filter-count");
 const searchInput = document.getElementById("search-input");
-const categoryFilterEl = document.getElementById("category-filter");
+const tagFilterEl = document.getElementById("tag-filter");
+const tagFilterBtn = document.getElementById("tag-filter-btn");
+const tagFilterLabel = document.getElementById("tag-filter-label");
+const tagFilterMenu = document.getElementById("tag-filter-menu");
+const tagFilterSearch = document.getElementById("tag-filter-search");
+const tagFilterOptions = document.getElementById("tag-filter-options");
+const tagFilterEmpty = document.getElementById("tag-filter-empty");
+const tagFilterClear = document.getElementById("tag-filter-clear");
+const tagFilterMatch = document.getElementById("tag-filter-match");
 const refreshAllBtn = document.getElementById("refresh-all-btn");
 const viewButtons = [...document.querySelectorAll(".view-btn")];
 const expandToggleBtn = document.getElementById("expand-toggle-btn");
@@ -340,6 +364,7 @@ function cacheKey(url) {
 async function loadStorage() {
   const stored = await browser.storage.local.get(null);
   const staleKeys = [];
+  const oldLabels = [];
   for (const [key, value] of Object.entries(stored)) {
     if (key.startsWith(CACHE_PREFIX)) {
       // Older versions saved bot-check pages ("Prove your humanity") as real
@@ -352,6 +377,17 @@ async function loadStorage() {
     }
     else if (key.startsWith(IMAGE_DIM_PREFIX)) imageDims.set(key.slice(IMAGE_DIM_PREFIX.length), value);
     else if (key.startsWith(SITE_DESC_PREFIX)) siteDescriptions.set(key.slice(SITE_DESC_PREFIX.length), value);
+    else if (key.startsWith(TAGS_PREFIX) && value && Array.isArray(value.tags)) tagsByUrl.set(key.slice(TAGS_PREFIX.length), value);
+    else if (key.startsWith(OLD_LABELS_PREFIX)) oldLabels.push([key, value]);
+  }
+  for (const [key, value] of oldLabels) {
+    const url = key.slice(OLD_LABELS_PREFIX.length);
+    if (!tagsByUrl.has(url) && value && Array.isArray(value.labels)) {
+      const entry = { tags: value.labels, removed: Array.isArray(value.removed) ? value.removed : [] };
+      tagsByUrl.set(url, entry);
+      browser.storage.local.set({ [TAGS_PREFIX + url]: entry }).catch(() => {});
+    }
+    staleKeys.push(key);
   }
 
   const prefs = stored[PREFS_KEY] || {};
@@ -359,6 +395,7 @@ async function loadStorage() {
   expandedDomains = new Set(prefs.expandedDomains || []);
   if (prefs.expandedFolders) expandedFolders = new Set(prefs.expandedFolders);
   sortMode = prefs.sortMode || "default";
+  tagMatch = prefs.tagMatch === "some" ? "some" : "all";
   applyTheme(prefs.theme || "midnight");
   if (staleKeys.length) browser.storage.local.remove(staleKeys).catch(() => {});
   trash = Array.isArray(stored[TRASH_KEY]) ? stored[TRASH_KEY] : [];
@@ -424,7 +461,7 @@ function clearAllCache() {
 
 function savePrefs() {
   browser.storage.local
-    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, theme } })
+    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, tagMatch, theme } })
     .catch((e) => console.warn("Packrat: could not save preferences", e));
 }
 
@@ -437,7 +474,8 @@ function saveFolderRemap() {
 }
 
 /* ============================================================
-   Category detection
+   Page-type detection ("category" internally). Users only see it as an
+   automatic tag (TYPE_TAGS); the Images tab and view plugins match on it.
    ============================================================ */
 
 // Every JSON-LD block on the page, parsed once — category detection and
@@ -508,7 +546,7 @@ function detectCategory({ url = "", hostname = "", title = "", description = "",
   return "Other";
 }
 
-// Categories are asked for constantly (filters, Insights, Images) across
+// Categories are asked for constantly (tags, filters, Insights, Images) across
 // every bookmark; remember each answer until its cache record changes.
 const categoryMemo = new Map(); // url -> { record, title, category }
 
@@ -861,46 +899,299 @@ function sortBookmarks(list) {
   else if (sortMode === "oldest") sorted.sort((a, b) => a.dateAdded - b.dateAdded);
   else if (sortMode === "title") sorted.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
   else if (sortMode === "status") sorted.sort((a, b) => statusRank(a) - statusRank(b));
+  else if (sortMode === "domain") {
+    // Site (ignoring "www."), then title. No site (bookmarklets, local files) goes last.
+    // Hosts are worked out once: parsing every URL in every comparison is slow at 30k bookmarks.
+    const host = new Map(list.map((b) => [b, hostnameOf(b.url).replace(/^www\./, "")]));
+    sorted.sort((a, b) => {
+      const ha = host.get(a);
+      const hb = host.get(b);
+      if (!ha !== !hb) return ha ? -1 : 1;
+      return sortCollator.compare(ha, hb) || sortCollator.compare(a.title, b.title);
+    });
+  }
   return sorted;
 }
+const sortCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 
 function applyFilters({ keepScroll = false } = {}) {
   const term = searchInput.value.trim().toLowerCase();
+  const wanted = [...selectedTags];
 
-  filteredBookmarks = sortBookmarks(allBookmarks.filter((b) => {
-    const matchesText =
-      !term || b.title.toLowerCase().includes(term) || b.url.toLowerCase().includes(term);
-    const matchesCategory =
-      categoryFilterValue === "all" ||
-      (categoryFilterValue.startsWith("kind:")
-        ? matchesKind(b, categoryFilterValue.slice(5))
-        : getCategoryForBookmark(b) === categoryFilterValue);
-    return matchesText && matchesCategory;
+  filteredBookmarks = sortBookmarks(!term && !wanted.length ? allBookmarks : allBookmarks.filter((b) => {
+    const tags = tagsOf(b);
+    if (wanted.length && !(tagMatch === "all" ? wanted.every((t) => tags.includes(t)) : wanted.some((t) => tags.includes(t)))) return false;
+    return !term || b.title.toLowerCase().includes(term) || b.url.toLowerCase().includes(term) ||
+      tags.some((t) => t.includes(term));
   }));
 
-  filterActive = Boolean(term) || categoryFilterValue !== "all";
+  filterActive = Boolean(term) || wanted.length > 0;
   // Only worth saying when a filter is narrowing things down; the total
   // is already in the header's check status.
   filterCount.hidden = !filterActive;
   filterCount.textContent = `${filteredBookmarks.length.toLocaleString()} of ${allBookmarks.length.toLocaleString()}`;
-  clearFiltersBtn.hidden = !filterActive;
+  clearFiltersBtn.classList.toggle("is-idle", !filterActive); // hidden but keeps its space: see the CSS
+  renderTagFilter();
 
   rebuildDisplayList({ keepScroll });
 }
 
-// The category menu's "Files" choices: matched by address, not by category.
+/* ============================================================
+   Tags: Packrat's own, since browsers don't let add-ons read or set
+   bookmark tags. A bookmark's tags are its automatic ones (its page type
+   and kind of file, worked out here) plus the ones added to it, typed in
+   its info card or picked by "Analyze with AI". Added tags and hidden
+   automatic ones are kept per address, so duplicates share them.
+   ============================================================ */
+
+const NO_TAGS = Object.freeze([]);
+const tagDatalist = document.getElementById("tag-options");
+let renderedSuggestionKey = null; // the names #tag-options was last built from
+
+// Lowercase, single spaces, no leading "#", at most 40 characters.
+// Same rule as normalizeTag() in server/tasks/analyze-site.js.
+function normalizeTag(value) {
+  return String(value ?? "").normalize("NFC").trim().replace(/^#+/, "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 40).trim();
+}
+
+// Tags added to the bookmark (typed, or by the AI).
+function addedTags(url) {
+  const entry = tagsByUrl.get(url);
+  return entry ? entry.tags : NO_TAGS;
+}
+
+// Tags the person typed: the added ones the AI didn't pick.
+function typedTags(url) {
+  const entry = tagsByUrl.get(url);
+  return entry ? entry.tags.filter((t) => !(entry.ai || NO_TAGS).includes(t)) : NO_TAGS;
+}
+
+function tagEntry(url) {
+  const entry = tagsByUrl.get(url);
+  const list = (v) => (Array.isArray(v) ? [...v] : []);
+  return { tags: list(entry && entry.tags), removed: list(entry && entry.removed), ai: list(entry && entry.ai) };
+}
+
+// The page-type tag, or "" when the guess is "Other". Smart cleanup files by it.
+function typeTagOf(bookmark) {
+  return TYPE_TAGS.get(getCategoryForBookmark(bookmark)) || "";
+}
+
+// PDFs (a .pdf path, or arXiv's /pdf/ pages) and local files, by address alone.
 const PDF_PATH = /\.pdf$/i;
-function matchesKind(bookmark, kind) {
-  if (kind === "local") return /^file:/i.test(bookmark.url);
-  if (kind === "pdf") {
+const kindTagMemo = new Map(); // url -> frozen list of KIND_TAGS
+function kindTagsOf(url) {
+  let tags = kindTagMemo.get(url);
+  if (!tags) {
+    const found = [];
+    if (/^file:/i.test(url)) found.push("local file");
     try {
-      const u = new URL(bookmark.url);
-      return PDF_PATH.test(u.pathname) || (/(^|\.)arxiv\.org$/i.test(u.hostname) && u.pathname.startsWith("/pdf/"));
+      const u = new URL(url);
+      if (PDF_PATH.test(u.pathname) || (/(^|\.)arxiv\.org$/i.test(u.hostname) && u.pathname.startsWith("/pdf/"))) found.push("pdf");
     } catch (e) {
-      return false;
+      // not a URL: no kind
     }
+    tags = Object.freeze(found);
+    kindTagMemo.set(url, tags);
   }
-  return false;
+  return tags;
+}
+
+// The automatic tags still on the bookmark (× in the card hides one).
+function autoTagsOf(bookmark) {
+  const type = typeTagOf(bookmark);
+  const kinds = kindTagsOf(bookmark.url);
+  const auto = type ? [type, ...kinds] : kinds;
+  const entry = tagsByUrl.get(bookmark.url);
+  return entry && entry.removed && entry.removed.length ? auto.filter((t) => !entry.removed.includes(t)) : auto;
+}
+
+// Every tag the bookmark has: automatic ones first. Don't modify the result.
+function tagsOf(bookmark) {
+  const auto = autoTagsOf(bookmark);
+  const added = addedTags(bookmark.url);
+  if (!added.length) return auto;
+  if (!auto.length) return added;
+  return [...auto, ...added.filter((t) => !auto.includes(t))];
+}
+
+// `ai` = which of `tags` came from "Analyze with AI", so the next analysis can replace them.
+function saveTags(url, { tags, removed, ai }) {
+  ai = ai.filter((t) => tags.includes(t));
+  if (tags.length || removed.length) {
+    const entry = ai.length ? { tags, removed, ai } : { tags, removed };
+    tagsByUrl.set(url, entry);
+    browser.storage.local.set({ [TAGS_PREFIX + url]: entry }).catch(() => {});
+  } else {
+    tagsByUrl.delete(url);
+    browser.storage.local.remove(TAGS_PREFIX + url).catch(() => {});
+  }
+  if (filterActive) applyFilters({ keepScroll: true }); // a tag filter or search may now match differently
+  if (cardBookmark && cardBookmark.url === url) renderCardTags();
+  scheduleInsightsRender();
+}
+
+// Typed in the card (an automatic one comes back if it was hidden). Typing one the AI picked makes
+// it the person's, so a later analysis won't take it away.
+function addTag(url, value) {
+  const name = normalizeTag(value);
+  if (!name) return;
+  const { tags, removed, ai } = tagEntry(url);
+  if (tags.includes(name) && !removed.includes(name) && !ai.includes(name)) return;
+  saveTags(url, {
+    tags: tags.includes(name) ? tags : [...tags, name],
+    removed: removed.filter((t) => t !== name),
+    ai: ai.filter((t) => t !== name),
+  });
+}
+
+// × in the card. Remembered, so an automatic tag stays hidden and "Analyze with AI" won't add it back.
+function removeTag(url, name) {
+  const { tags, removed, ai } = tagEntry(url);
+  saveTags(url, { tags: tags.filter((t) => t !== name), removed: removed.includes(name) ? removed : [...removed, name], ai });
+}
+
+// The AI's picks are applied straight away and replace its picks from an earlier analysis.
+// Typed tags always stay, and ones removed from this bookmark stay out.
+function applySuggestedTags(url, suggested) {
+  const before = tagEntry(url);
+  const picks = [...new Set(suggested.map(normalizeTag))].filter((t) => t && !before.removed.includes(t));
+  const kept = before.tags.filter((t) => !before.ai.includes(t) || picks.includes(t));
+  const added = picks.filter((t) => !kept.includes(t));
+  const tags = [...kept, ...added];
+  const ai = tags.filter((t) => added.includes(t) || before.ai.includes(t));
+  if (JSON.stringify([tags, ai]) === JSON.stringify([before.tags, before.ai])) return;
+  saveTags(url, { tags, removed: before.removed, ai });
+}
+
+// tag -> how many bookmarks in `list` have it.
+function countTags(list) {
+  const counts = new Map();
+  for (const b of list) for (const t of tagsOf(b)) counts.set(t, (counts.get(t) || 0) + 1);
+  return counts;
+}
+
+const byCountThenName = (counts) => (a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b);
+
+// The most-used added tags, so the AI reuses them rather than inventing near-duplicates.
+// Not the automatic ones: those say what kind of page it is, and the AI is asked for topics.
+function tagVocabulary() {
+  const counts = new Map();
+  if (tagsByUrl.size) {
+    for (const b of allBookmarks) for (const t of addedTags(b.url)) counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  return [...counts.keys()].sort(byCountThenName(counts)).slice(0, MAX_TAG_VOCABULARY).map((t) => [t, counts.get(t)]);
+}
+
+// Suggestions while typing in the card: every tag in use, minus the ones this bookmark has.
+function renderTagSuggestions() {
+  const names = new Set([...TYPE_TAGS.values(), ...KIND_TAGS]);
+  for (const entry of tagsByUrl.values()) for (const t of entry.tags) names.add(t);
+  if (cardBookmark) for (const t of tagsOf(cardBookmark)) names.delete(t);
+  const sorted = [...names].sort((a, b) => a.localeCompare(b));
+  const key = sorted.join("\n");
+  if (key === renderedSuggestionKey) return;
+  renderedSuggestionKey = key;
+  tagDatalist.replaceChildren(...sorted.map((name) => new Option(name)));
+}
+
+// A tag chip's name in the card: show every bookmark with that tag.
+function showTag(name) {
+  closeBookmarkCard();
+  selectedTags = new Set([name]);
+  applyFilters();
+}
+
+/* ---------- Tag filter: a button over a menu of checkboxes ----------
+   Ticking several shows bookmarks that have all of them, or with "some"
+   (tagMatch, the select in the hint) at least one. Ticking only ticks:
+   the rows, their order (ticked first, then most used) and counts (bookmarks
+   with that tag, in the whole collection) are fixed when the menu opens. Only
+   the find box narrows the list. */
+
+const tagOptionEls = new Map(); // tag -> its row, reused so focus survives re-renders
+let tagOptionOrder = [];
+let tagOptionCounts = new Map(); // tag -> bookmarks with it, when the menu opened
+
+function tagFilterSummary() {
+  const tags = [...selectedTags];
+  if (!tags.length) return "All tags";
+  if (tags.length === 1) return tags[0];
+  const join = tagMatch === "all" ? " + " : " or ";
+  if (tags.length === 2) return tags[0] + join + tags[1];
+  return `${tags[0]}${join}${tags.length - 1} more`;
+}
+
+function tagOptionEl(tag) {
+  let row = tagOptionEls.get(tag);
+  if (!row) {
+    row = document.createElement("label");
+    row.className = "tag-option";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = tag;
+    const name = document.createElement("span");
+    name.className = "tag-option-name";
+    name.textContent = tag;
+    const count = document.createElement("span");
+    count.className = "tag-option-count";
+    row.append(box, name, count);
+    tagOptionEls.set(tag, row);
+  }
+  return row;
+}
+
+function renderTagFilter() {
+  tagFilterLabel.textContent = tagFilterSummary();
+  tagFilterBtn.classList.toggle("active", selectedTags.size > 0);
+  tagFilterBtn.title = selectedTags.size
+    ? `Showing bookmarks tagged ${[...selectedTags].map((t) => `“${t}”`).join(tagMatch === "all" ? " and " : " or ")}`
+    : "Show only bookmarks with certain tags";
+  tagFilterClear.hidden = selectedTags.size === 0;
+  if (tagFilterMenu.hidden) return;
+
+  const find = normalizeTag(tagFilterSearch.value);
+  const rows = [];
+  for (const tag of tagOptionOrder) {
+    if (find && !tag.includes(find)) continue;
+    const row = tagOptionEl(tag);
+    row.firstChild.checked = selectedTags.has(tag);
+    row.lastChild.textContent = (tagOptionCounts.get(tag) || 0).toLocaleString();
+    rows.push(row);
+  }
+  // Remove what's gone, then insert what's new: rows that stay are never
+  // detached, so a focused checkbox keeps focus.
+  const keep = new Set(rows);
+  for (const child of [...tagFilterOptions.children]) if (!keep.has(child)) child.remove();
+  rows.forEach((row, i) => {
+    if (tagFilterOptions.children[i] !== row) tagFilterOptions.insertBefore(row, tagFilterOptions.children[i] || null);
+  });
+
+  tagFilterEmpty.hidden = rows.length > 0;
+  tagFilterEmpty.textContent = find
+    ? `No tags match “${find}”.`
+    : "No tags yet. Open a bookmark's info card to add some.";
+}
+
+function openTagFilter() {
+  closeMenus();
+  const counts = countTags(allBookmarks);
+  for (const t of selectedTags) if (!counts.has(t)) counts.set(t, 0);
+  tagOptionCounts = counts;
+  tagOptionOrder = [...counts.keys()].sort((a, b) =>
+    selectedTags.has(b) - selectedTags.has(a) || byCountThenName(counts)(a, b));
+  tagFilterSearch.value = "";
+  tagFilterMenu.hidden = false;
+  tagFilterBtn.setAttribute("aria-expanded", "true");
+  renderTagFilter();
+  tagFilterSearch.focus();
+}
+
+function closeTagFilter({ refocus = false } = {}) {
+  if (tagFilterMenu.hidden) return;
+  tagFilterMenu.hidden = true;
+  tagFilterBtn.setAttribute("aria-expanded", "false");
+  if (refocus) tagFilterBtn.focus();
 }
 
 function groupByDomain(list) {
@@ -1296,17 +1587,7 @@ function buildRowElement(bookmark, index) {
   titleText.textContent =
     record && record.status === "ok" && record.ogTitle ? record.ogTitle : bookmark.title;
   if (status === "loading" || status === "pending") titleText.classList.add("skeleton");
-  // The row opens the site; "info" opens the details card instead.
-  const infoBtn = document.createElement("button");
-  infoBtn.className = "row-info";
-  infoBtn.textContent = "info";
-  infoBtn.setAttribute("aria-haspopup", "dialog");
-  infoBtn.setAttribute("aria-label", `Details for ${titleText.textContent}`);
-  infoBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    openBookmarkCard(bookmark, infoBtn);
-  });
-  titleEl.append(titleText, infoBtn);
+  titleEl.append(titleText);
 
   const metaEl = document.createElement("p");
   metaEl.className = "row-meta";
@@ -1337,52 +1618,75 @@ function buildRowElement(bookmark, index) {
 
   body.append(titleEl, metaEl, descEl);
 
-  // Status + refresh controls
+  // Status (only when it isn't simply loaded) + the icon group, shown while the row is hovered.
+  // The row itself opens the site; ? opens the details card instead.
   const statusWrap = document.createElement("div");
   statusWrap.className = "row-status";
 
-  const pill = document.createElement("span");
-  pill.className = "status-pill";
-  if (status === "ok") {
-    pill.classList.add("ok");
-    pill.textContent = "Cached";
-  } else if (status === "skipped") {
-    pill.textContent = "N/A";
-  } else if (status === "error") {
-    pill.classList.add("error");
-    pill.textContent = "Failed";
-  } else if (status === "loading") {
-    pill.classList.add("loading");
-    pill.textContent = "Loading";
-  } else {
-    pill.textContent = "Queued";
+  if (status !== "ok") {
+    const pill = document.createElement("span");
+    pill.className = "status-pill";
+    if (status === "skipped") {
+      pill.textContent = "N/A";
+    } else if (status === "error") {
+      pill.classList.add("error");
+      pill.textContent = "Failed";
+    } else if (status === "loading") {
+      pill.classList.add("loading");
+      pill.textContent = "Loading";
+    } else {
+      pill.textContent = "Queued";
+    }
+    statusWrap.append(pill);
   }
 
-  const refreshBtn = document.createElement("button");
-  refreshBtn.className = "row-refresh";
-  refreshBtn.title = "Re-fetch this preview";
-  refreshBtn.textContent = "↻";
-  refreshBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    enqueueFetch(bookmark, true);
-  });
-
-  const removeBtn = document.createElement("button");
-  removeBtn.className = "row-refresh row-remove";
-  removeBtn.title = "Remove this bookmark (can be undone)";
-  removeBtn.textContent = "🗑";
-  removeBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    removeBookmarks([bookmark], "Removed from list");
-  });
-
-  statusWrap.append(pill, refreshBtn, removeBtn);
+  const actions = document.createElement("div");
+  actions.className = "row-actions";
+  const infoBtn = rowActionButton("info", "Details", () => openBookmarkCard(bookmark, infoBtn));
+  infoBtn.classList.add("row-info"); // closeBookmarkCard() returns focus here
+  infoBtn.setAttribute("aria-haspopup", "dialog");
+  infoBtn.setAttribute("aria-label", `Details for ${titleText.textContent}`);
+  actions.append(
+    infoBtn,
+    rowActionButton("refresh", "Re-fetch this preview", () => enqueueFetch(bookmark, true)),
+    rowActionButton("remove", "Remove this bookmark (can be undone)", () => removeBookmarks([bookmark], "Removed from list")),
+  );
+  statusWrap.append(actions);
 
   row.append(thumb, body, statusWrap);
 
   row.addEventListener("click", () => openOrCopy(bookmark));
 
   return row;
+}
+
+// The row's icons: 24-unit outlines drawn in the text color (styled by .row-action svg).
+const ROW_ICONS = {
+  info: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.75 2.75 0 0 1 5.35.9c0 1.85-2.65 2.35-2.65 4.1"/><path d="M12 17.4h.01"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5"/><path d="M20 3.5v5h-5"/>',
+  remove: '<path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.9 12.5h9.2l.9-12.5"/><path d="M10 11v5.5"/><path d="M14 11v5.5"/>',
+};
+const rowIconCache = new Map(); // kind -> parsed <svg>, cloned for each row
+
+function rowActionButton(kind, label, onClick) {
+  let icon = rowIconCache.get(kind);
+  if (!icon) {
+    const holder = document.createElement("div");
+    holder.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ROW_ICONS[kind]}</svg>`; // constants only
+    icon = holder.firstChild;
+    rowIconCache.set(kind, icon);
+  }
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `row-action row-action-${kind}`;
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  btn.append(icon.cloneNode(true));
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onClick();
+  });
+  return btn;
 }
 
 function reRenderRowIfVisible(url) {
@@ -1438,7 +1742,7 @@ function renderInsights() {
   renderCheckStatus();
   renderPieSection("domain", computeCounts(allBookmarks, (b) => hostnameOf(b.url) || "Other"));
   renderPieSection("status", computeCounts(allBookmarks, statusLabelFor));
-  renderPieSection("category", computeCounts(allBookmarks, getCategoryForBookmark));
+  renderTopTags();
   renderInsightsExtras();
 }
 
@@ -1839,6 +2143,18 @@ function renderFailureReasons() {
     color: CHART_BLUE,
     format: (v) => v.toLocaleString(),
     empty: "No failed links among the bookmarks checked so far.",
+  });
+}
+
+// A bookmark can have several tags, so these are counts, not shares of a whole.
+function renderTopTags() {
+  const counts = countTags(allBookmarks);
+  const rows = [...counts.keys()].sort(byCountThenName(counts)).slice(0, 15)
+    .map((tag) => ({ label: tag, value: counts.get(tag) }));
+  renderBarList(document.getElementById("chart-tags"), rows, {
+    color: CHART_BLUE,
+    format: (v) => v.toLocaleString(),
+    empty: "No tags yet.",
   });
 }
 
@@ -3107,10 +3423,16 @@ function smartCleanupCandidates(scope) {
   });
 }
 
-const smartFolderFor = (bookmark) => {
-  const category = getCategoryForBookmark(bookmark);
-  return category === "Other" ? UNCATEGORIZED_TITLE : category;
-};
+// Each bookmark's page-type tag as a folder name ("social media" -> "Social media").
+// A hidden one counts as none.
+const SMART_FOLDER_ORDER = [...[...TYPE_TAGS.values()].map(smartFolderTitle), UNTAGGED_TITLE];
+function smartFolderTitle(tag) {
+  return tag ? tag[0].toUpperCase() + tag.slice(1) : UNTAGGED_TITLE;
+}
+function smartFolderFor(bookmark) {
+  const tag = typeTagOf(bookmark);
+  return smartFolderTitle(tag && autoTagsOf(bookmark).includes(tag) ? tag : "");
+}
 
 function renderSmartCleanup() {
   const candidates = smartCleanupCandidates(smartScope);
@@ -3124,11 +3446,11 @@ function renderSmartCleanup() {
   }
 
   let summary = candidates.length
-    ? `${plural(candidates.length, "bookmark")} would move into Other Bookmarks › ${SMART_ROOT_TITLE}, one folder per category; ` +
-      `anything without a clear category goes to "${UNCATEGORIZED_TITLE}". Every move is recorded, so it can be undone exactly.`
+    ? `${plural(candidates.length, "bookmark")} would move into Other Bookmarks › ${SMART_ROOT_TITLE}, one folder per type of page ` +
+      `(the automatic tag: recipes, articles, video…); anything without one goes to "${UNTAGGED_TITLE}". Every move is recorded, so it can be undone exactly.`
     : smartScope === "loose" ? "No loose bookmarks to reorganize." : "Nothing to reorganize.";
   if (guessed) {
-    summary += ` ${plural(guessed, "of them hasn't", "of them haven't")} been checked yet, so ${guessed === 1 ? "its category is a guess" : "their categories are guesses"} from the address and title — "Check remaining" in the header makes this more accurate.`;
+    summary += ` ${plural(guessed, "of them hasn't", "of them haven't")} been checked yet, so ${guessed === 1 ? "its type is a guess" : "their types are guesses"} from the address and title — "Check remaining" in the header makes this more accurate.`;
   }
   if (smartScope === "everything" && candidates.length) {
     const emptied = foldersEmptiedBy(candidates);
@@ -3137,9 +3459,9 @@ function renderSmartCleanup() {
   smartSummary.textContent = summary;
   smartSummary.classList.toggle("warn", smartScope === "everything" && candidates.length > 0);
 
-  smartPlan.replaceChildren(...SMART_CATEGORY_ORDER.filter((name) => counts.has(name)).map((name) => {
+  smartPlan.replaceChildren(...SMART_FOLDER_ORDER.filter((name) => counts.has(name)).map((name) => {
     const chip = document.createElement("span");
-    chip.className = "smart-chip" + (name === UNCATEGORIZED_TITLE ? " uncategorized" : "");
+    chip.className = "smart-chip" + (name === UNTAGGED_TITLE ? " untagged" : "");
     const count = document.createElement("b");
     count.textContent = counts.get(name).toLocaleString();
     chip.append(name + " ", count);
@@ -3151,7 +3473,7 @@ function renderSmartCleanup() {
 }
 
 /**
- * Moves bookmarks into Smart Cleanup › <category> folders. Like removals,
+ * Moves bookmarks into Smart Cleanup › <page-type tag> folders. Like removals,
  * every bookmark's original folder and position is saved to the trash
  * first, so "Move back" (or Undo) puts each one back exactly.
  */
@@ -3166,7 +3488,9 @@ async function runSmartCleanup(scope) {
     const nodes = await getTreeIndex();
     const createdFolders = [];
     const ensureFolder = async (parentId, title) => {
-      const existing = (nodes.get(parentId).children || []).find((c) => c.children && c.title === title);
+      const folders = (nodes.get(parentId).children || []).filter((c) => c.children);
+      const legacy = SMART_LEGACY_TITLES.get(title);
+      const existing = folders.find((c) => c.title === title) || (legacy && folders.find((c) => c.title === legacy));
       if (existing) return existing.id;
       const folder = await browser.bookmarks.create({ parentId, title });
       const node = { ...folder, children: [] };
@@ -3176,7 +3500,7 @@ async function runSmartCleanup(scope) {
       return folder.id;
     };
 
-    const plan = new Map(); // category folder name -> items, in Firefox's order
+    const plan = new Map(); // folder name -> items, in Firefox's order
     for (const b of candidates) {
       const node = nodes.get(b.id);
       if (!node) continue;
@@ -3205,7 +3529,7 @@ async function runSmartCleanup(scope) {
 
     const rootId = await ensureFolder(OTHER_BOOKMARKS_ID, SMART_ROOT_TITLE);
     const destIds = new Map();
-    for (const name of SMART_CATEGORY_ORDER) if (plan.has(name)) destIds.set(name, await ensureFolder(rootId, name));
+    for (const name of SMART_FOLDER_ORDER) if (plan.has(name)) destIds.set(name, await ensureFolder(rootId, name));
 
     batch = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, removedAt: Date.now(), reason: "Smart cleanup", kind: "moves", items, folders, createdFolders };
     trash.unshift(batch);
@@ -3219,7 +3543,7 @@ async function runSmartCleanup(scope) {
       return;
     }
 
-    // Each category folder is filled in order (appending keeps Firefox's
+    // Each folder is filled in order (appending keeps Firefox's
     // original order). One move at a time: concurrent moves out of the same
     // folder can be misplaced by Firefox (see restoreFromTrash).
     const queues = [...plan.entries()].map(([name, list]) => ({ dest: destIds.get(name), list }));
@@ -3946,7 +4270,7 @@ let helperStartError = "";
 let helperStopping = false;
 let helperBusy = false;
 let helperError = "";
-let helperResult = null;   // { text, model, at, bookmarkCount, categoryCount } (persisted)
+let helperResult = null;   // { text, model, at, bookmarkCount, tagCount } (persisted)
 
 const aiCard = document.getElementById("ai-card");
 const aiRunBtn = document.getElementById("ai-run-btn");
@@ -4017,7 +4341,7 @@ async function startHelper() {
     const reply = await browser.runtime.sendNativeMessage(HELPER_HOST, { type: "start" });
     if (!reply || !reply.ok) throw new Error((reply && reply.error) || "The launcher couldn't start the helper.");
     helperError = "";          // "couldn't reach the helper" messages are stale now
-    siteDescribeErrors.clear();
+    siteAnalyzeErrors.clear();
     await detectLocalHelper({ force: true });
     if (!helperInfo) throw new Error("The helper started but isn't answering. See server/helper.log.");
   } catch (e) {
@@ -4049,20 +4373,23 @@ function showStartStatus(el) {
   el.classList.toggle("ai-status-error", !helperStarting && Boolean(helperStartError));
 }
 
-// Aggregate counts only — no URLs or titles leave the browser. Categories
-// are the same ones the "By category" chart shows (unchecked bookmarks get
-// the URL/title guess); top sites give the model something specific to go on.
-function collectCategorySummary() {
-  const categoryCounts = new Map();
+// Aggregate counts only — no URLs or titles leave the browser. Tags are the
+// same ones the "Top tags" chart counts (automatic ones on unchecked bookmarks
+// are guessed from the address and title); top sites add specific detail.
+function collectTagSummary() {
+  const tagCounts = new Map();
   const domainCounts = new Map();
   let checkedCount = 0;
+  let untaggedCount = 0;
   const bump = (map, key) => map.set(key, (map.get(key) || 0) + 1);
 
   for (const b of allBookmarks) {
     let record = readCache(b.url);
     if (record && record.status === "loading" && record.previous) record = record.previous;
     if (record && record.status === "ok") checkedCount += 1;
-    bump(categoryCounts, getCategoryForBookmark(b));
+    const tags = tagsOf(b);
+    if (!tags.length) untaggedCount += 1;
+    for (const t of tags) bump(tagCounts, t);
     const host = hostnameOf(b.url).replace(/^www\./, "");
     if (host) bump(domainCounts, host);
   }
@@ -4071,14 +4398,15 @@ function collectCategorySummary() {
   return {
     bookmarkCount: allBookmarks.length,
     checkedCount,
-    categories: top(categoryCounts, 40),
+    untaggedCount,
+    tags: top(tagCounts, 60),
     domains: top(domainCounts, 60),
   };
 }
 
 async function describeCollection() {
   if (helperBusy) return;
-  const summary = collectCategorySummary();
+  const summary = collectTagSummary();
   helperBusy = true;
   helperError = "";
   renderHelperCard();
@@ -4097,7 +4425,7 @@ async function describeCollection() {
       model: String(data.model || ""),
       at: Date.now(),
       bookmarkCount: summary.bookmarkCount,
-      categoryCount: summary.categories.length,
+      tagCount: summary.tags.length,
     };
     browser.storage.local.set({ [HELPER_RESULT_KEY]: helperResult }).catch(() => {});
   } catch (e) {
@@ -4146,9 +4474,9 @@ function renderHelperCard() {
     aiStatus.textContent = "Asking your local helper…";
   } else if (helperResult) {
     const when = new Date(helperResult.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-    // Results saved by the earlier tag-based version have no categoryCount.
-    const basis = helperResult.categoryCount
-      ? `${helperResult.bookmarkCount.toLocaleString()} bookmarks in ${plural(helperResult.categoryCount, "category", "categories")}`
+    // Older results (from categories, or Firefox's own tags) have no tagCount.
+    const basis = helperResult.tagCount
+      ? `${helperResult.bookmarkCount.toLocaleString()} bookmarks, ${plural(helperResult.tagCount, "tag")}`
       : "";
     aiStatus.textContent = [when, basis, helperResult.model].filter(Boolean).join(" · ");
   } else {
@@ -4192,8 +4520,8 @@ aiStopBtn.addEventListener("click", stopHelper);
 
 let cardBookmark = null;     // bookmark shown in the card, null while closed
 let cardReturnFocus = null;  // the row's "info" button, to give focus back to on close
-const siteDescribeBusy = new Set();     // urls with a describe-site request in flight
-const siteDescribeErrors = new Map();   // url -> last error message
+const siteAnalyzeBusy = new Set();     // urls with an analyze-site request in flight
+const siteAnalyzeErrors = new Map();   // url -> last error message
 
 const bmCardOverlay = document.getElementById("bm-card-overlay");
 const bmCardClose = document.getElementById("bm-card-close");
@@ -4207,6 +4535,10 @@ const bmCardAiBtn = document.getElementById("bm-card-ai-btn");
 const bmCardAiStatus = document.getElementById("bm-card-ai-status");
 const bmCardAi = document.getElementById("bm-card-ai");
 const bmCardAiText = document.getElementById("bm-card-ai-text");
+const bmCardAiFacts = document.getElementById("bm-card-ai-facts");
+const bmCardAiPoints = document.getElementById("bm-card-ai-points");
+const bmCardTagList = document.getElementById("bm-card-tag-list");
+const bmCardTagInput = document.getElementById("bm-card-tag-input");
 
 function openBookmarkCard(bookmark, fromEl) {
   cardBookmark = bookmark;
@@ -4214,7 +4546,7 @@ function openBookmarkCard(bookmark, fromEl) {
   renderBookmarkCard();
   bmCardOverlay.hidden = false;
   bmCardClose.focus();
-  detectLocalHelper(); // shows "Describe with AI" if the helper (newly) runs
+  detectLocalHelper(); // shows "Analyze with AI" if the helper (newly) runs
 }
 
 function closeBookmarkCard() {
@@ -4271,7 +4603,6 @@ function renderBookmarkCard() {
     ["Address", bookmark.url],
     ["Folder", bookmark.folderPath || "—"],
     ["Added", bookmark.dateAdded ? new Date(bookmark.dateAdded).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—"],
-    ["Category", getCategoryForBookmark(bookmark)],
     ["Status", statusLabelFor(bookmark)],
   ];
   bmCardFacts.replaceChildren(...facts.flatMap(([label, value]) => {
@@ -4283,7 +4614,58 @@ function renderBookmarkCard() {
     return [dt, dd];
   }));
 
+  renderCardTags();
   renderCardAi();
+}
+
+// Automatic tags (page type, kind of file) are drawn quieter than added ones.
+function renderCardTags() {
+  if (!cardBookmark) return;
+  const added = addedTags(cardBookmark.url);
+  const tags = tagsOf(cardBookmark);
+  bmCardTagList.replaceChildren(...tags.map((name) => {
+    const auto = !added.includes(name);
+    const chip = document.createElement("li");
+    chip.className = "tag-chip" + (auto ? " auto" : "");
+    const show = document.createElement("button");
+    show.type = "button";
+    show.className = "tag-chip-name";
+    show.textContent = name;
+    show.title = `Show bookmarks tagged “${name}”` + (auto ? " (added automatically from the type of page)" : "");
+    show.dataset.tag = name;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "tag-chip-remove";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Remove tag ${name}`);
+    remove.dataset.tag = name;
+    chip.append(show, remove);
+    return chip;
+  }));
+  bmCardTagList.hidden = !tags.length;
+  renderTagSuggestions();
+}
+
+// Model output: text only, never HTML.
+function renderCardAiResult(result) {
+  bmCardAiText.textContent = result.text;
+  const facts = [["Kind", result.kind], ["For", result.audience], ["By", result.author], ["Published", result.published]]
+    .filter(([, value]) => value);
+  bmCardAiFacts.replaceChildren(...facts.flatMap(([label, value]) => {
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    return [dt, dd];
+  }));
+  bmCardAiFacts.hidden = !facts.length;
+  const points = Array.isArray(result.points) ? result.points : [];
+  bmCardAiPoints.replaceChildren(...points.map((point) => {
+    const li = document.createElement("li");
+    li.textContent = point;
+    return li;
+  }));
+  bmCardAiPoints.hidden = !points.length;
 }
 
 function renderCardAi() {
@@ -4291,28 +4673,28 @@ function renderCardAi() {
   if (!bookmark) return;
   const url = bookmark.url;
   const result = siteDescriptions.get(url);
-  const busy = siteDescribeBusy.has(url);
-  const error = siteDescribeErrors.get(url) || "";
+  const busy = siteAnalyzeBusy.has(url);
+  const error = siteAnalyzeErrors.get(url) || "";
 
-  const running = helperHasTask("describe-site");
+  const running = helperHasTask("analyze-site");
   const offerStart = !running && canStartHelper();
   bmCardAiBtn.hidden = !((running || offerStart) && isFetchableUrl(url));
 
   bmCardAi.hidden = !result;
-  if (result) bmCardAiText.textContent = result.text; // model output: text only, never HTML
+  if (result) renderCardAiResult(result);
 
   if (offerStart) {
     bmCardAiBtn.disabled = helperStarting;
     bmCardAiBtn.textContent = helperStarting ? "Starting…" : "Start helper";
     showStartStatus(bmCardAiStatus);
-    if (bmCardAiBtn.hidden) { // not a web page: nothing to describe
+    if (bmCardAiBtn.hidden) { // not a web page: nothing to analyze
       bmCardAiStatus.textContent = "";
       bmCardAiStatus.classList.remove("ai-status-error");
     }
     return;
   }
   bmCardAiBtn.disabled = busy;
-  bmCardAiBtn.textContent = busy ? "Thinking…" : result ? "Describe again" : "Describe with AI";
+  bmCardAiBtn.textContent = busy ? "Thinking…" : result ? "Analyze again" : "Analyze with AI";
 
   bmCardAiStatus.classList.toggle("ai-status-error", Boolean(error));
   if (error) {
@@ -4328,16 +4710,19 @@ function renderCardAi() {
   }
 }
 
-async function describeSite(bookmark) {
+// Summary, details and tags for one bookmark. Sends its address, title,
+// description and tags (automatic ones, and ones the person typed), plus the
+// names of the tags added across the collection (so the AI reuses them). Never automatic.
+async function analyzeSite(bookmark) {
   const url = bookmark.url;
-  if (siteDescribeBusy.has(url)) return;
+  if (siteAnalyzeBusy.has(url)) return;
   const record = settledRecord(url);
   const ok = record && record.status === "ok";
-  siteDescribeBusy.add(url);
-  siteDescribeErrors.delete(url);
+  siteAnalyzeBusy.add(url);
+  siteAnalyzeErrors.delete(url);
   renderCardAi();
   try {
-    const res = await fetch(HELPER_URL + "/v1/tasks/describe-site", {
+    const res = await fetch(HELPER_URL + "/v1/tasks/analyze-site", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -4345,28 +4730,42 @@ async function describeSite(bookmark) {
         title: (ok && record.ogTitle) || bookmark.title,
         description: ok ? record.ogDescription || "" : "",
         siteName: ok ? record.ogSiteName || "" : "",
-        category: getCategoryForBookmark(bookmark),
+        autoTags: autoTagsOf(bookmark),
+        tags: typedTags(url), // its own earlier picks are left out: it picks afresh
+        vocabulary: tagVocabulary(),
       }),
       credentials: "omit",
       signal: AbortSignal.timeout(180000),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
-    const result = { text: String(data.text || ""), model: String(data.model || ""), source: data.source === "page" ? "page" : "metadata", at: Date.now() };
+    const str = (v) => (typeof v === "string" ? v : "");
+    const result = {
+      text: str(data.text),
+      kind: str(data.kind),
+      audience: str(data.audience),
+      author: str(data.author),
+      published: str(data.published),
+      points: Array.isArray(data.points) ? data.points.filter((p) => typeof p === "string") : [],
+      model: str(data.model),
+      source: data.source === "page" ? "page" : "metadata",
+      at: Date.now(),
+    };
     siteDescriptions.set(url, result);
     browser.storage.local.set({ [SITE_DESC_PREFIX + url]: result }).catch(() => {});
+    if (Array.isArray(data.tags)) applySuggestedTags(url, data.tags.filter((t) => typeof t === "string"));
   } catch (e) {
     const message = String(e && e.message ? e.message : e);
     if (NETWORK_ERROR.test(message)) {
-      siteDescribeErrors.set(url, "Couldn't reach the helper. Is it still running?");
+      siteAnalyzeErrors.set(url, "Couldn't reach the helper. Is it still running?");
       helperInfo = null;
     } else if (e && e.name === "TimeoutError") {
-      siteDescribeErrors.set(url, "The helper took too long to answer.");
+      siteAnalyzeErrors.set(url, "The helper took too long to answer.");
     } else {
-      siteDescribeErrors.set(url, message);
+      siteAnalyzeErrors.set(url, message);
     }
   } finally {
-    siteDescribeBusy.delete(url);
+    siteAnalyzeBusy.delete(url);
     if (cardBookmark && cardBookmark.url === url) renderCardAi();
   }
 }
@@ -4379,8 +4778,33 @@ bmCardOpen.addEventListener("click", () => {
 });
 bmCardAiBtn.addEventListener("click", () => {
   if (!cardBookmark) return;
-  if (helperInfo) describeSite(cardBookmark);
+  if (helperInfo) analyzeSite(cardBookmark);
   else startHelper();
+});
+bmCardTagList.addEventListener("click", (e) => {
+  if (!cardBookmark) return;
+  const remove = e.target.closest(".tag-chip-remove");
+  const show = e.target.closest(".tag-chip-name");
+  if (remove) {
+    removeTag(cardBookmark.url, remove.dataset.tag);
+    bmCardTagInput.focus(); // its chip is gone
+  } else if (show) {
+    showTag(show.dataset.tag);
+  }
+});
+function commitTagInput() {
+  if (cardBookmark && normalizeTag(bmCardTagInput.value)) addTag(cardBookmark.url, bmCardTagInput.value);
+  bmCardTagInput.value = "";
+}
+bmCardTagInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === ",") {
+    e.preventDefault();
+    commitTagInput();
+  }
+});
+// Picking one of the suggestions adds it straight away.
+bmCardTagInput.addEventListener("input", (e) => {
+  if (e.inputType === "insertReplacementText") commitTagInput();
 });
 bmCardOverlay.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -4388,7 +4812,7 @@ bmCardOverlay.addEventListener("keydown", (e) => {
     closeBookmarkCard();
   } else if (e.key === "Tab") {
     // Keep focus inside the dialog.
-    const focusable = [...bmCardOverlay.querySelectorAll("button, a[href]")].filter((el) => !el.hidden && !el.disabled);
+    const focusable = [...bmCardOverlay.querySelectorAll("button, a[href], input")].filter((el) => !el.hidden && !el.disabled);
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -4422,9 +4846,65 @@ searchInput.addEventListener("input", () => {
   searchDebounceId = setTimeout(applyFilters, 150);
 });
 
-categoryFilterEl.addEventListener("change", () => {
-  categoryFilterValue = categoryFilterEl.value;
+tagFilterBtn.addEventListener("click", () => (tagFilterMenu.hidden ? openTagFilter() : closeTagFilter()));
+tagFilterBtn.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" && tagFilterMenu.hidden) {
+    e.preventDefault();
+    openTagFilter();
+  }
+});
+tagFilterSearch.addEventListener("input", () => renderTagFilter());
+tagFilterOptions.addEventListener("change", (e) => {
+  const box = e.target;
+  if (box.type !== "checkbox") return;
+  if (box.checked) selectedTags.add(box.value);
+  else selectedTags.delete(box.value);
   applyFilters();
+});
+tagFilterMatch.addEventListener("change", () => {
+  tagMatch = tagFilterMatch.value === "some" ? "some" : "all";
+  savePrefs();
+  applyFilters();
+});
+tagFilterClear.addEventListener("click", () => {
+  selectedTags.clear();
+  applyFilters();
+  tagFilterSearch.focus();
+});
+// Esc closes; Enter in the find box ticks the first match; arrows move between the find box and the tags.
+tagFilterMenu.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    closeTagFilter({ refocus: true });
+    return;
+  }
+  const boxes = [...tagFilterOptions.querySelectorAll("input")];
+  if (e.target === tagFilterSearch && e.key === "Enter") {
+    e.preventDefault();
+    const first = boxes.find((b) => !b.checked);
+    if (first) {
+      selectedTags.add(first.value);
+      tagFilterSearch.value = "";
+      applyFilters();
+    }
+    return;
+  }
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const stops = [tagFilterSearch, ...boxes];
+  const i = stops.indexOf(document.activeElement);
+  if (i < 0) return;
+  e.preventDefault();
+  stops[Math.max(0, Math.min(stops.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus();
+});
+// Focusable itself, so a click on a tag's name (a <label>) or the hint keeps focus inside instead of
+// going to the page, which would close the menu before the click ticks the box.
+tagFilterMenu.tabIndex = -1;
+tagFilterEl.addEventListener("focusout", (e) => {
+  if (!tagFilterEl.contains(e.relatedTarget)) closeTagFilter();
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!tagFilterEl.contains(e.target)) closeTagFilter();
 });
 
 sortSelectEl.addEventListener("change", () => {
@@ -4480,7 +4960,7 @@ expandToggleBtn.addEventListener("click", () => {
 
 clearFiltersBtn.addEventListener("click", () => {
   searchInput.value = "";
-  categoryFilterEl.value = categoryFilterValue = "all";
+  selectedTags.clear();
   applyFilters();
   searchInput.focus();
 });
@@ -4736,6 +5216,7 @@ async function init() {
     console.warn("Packrat: could not load saved data", e);
   }
   sortSelectEl.value = sortMode;
+  tagFilterMatch.value = tagMatch;
   applyViewModeUi();
   mountViews();
   await loadBookmarks();

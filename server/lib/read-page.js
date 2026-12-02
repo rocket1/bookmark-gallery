@@ -7,6 +7,11 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_TEXT_CHARS = 12000;
 // Same idea as BOT_CHECK_TITLE in pages/bookmarks.js: interstitials aren't the page.
 const BOT_CHECK = /prove your humanity|just a moment\.\.\.|attention required|verify(ing)? you are (a )?human|are you a robot|security check|access denied|checking your browser/i;
+// A short page that only says it needs cookies, JavaScript or a sign-in is a gate in front of the
+// content (the helper never sends the person's cookies), so it's treated as unreadable. Longer
+// gates are left to the model (content_visible in tasks/analyze-site.js).
+const GATE_MAX_CHARS = 600;
+const GATE = /cookies? (are |is )?(required|disabled|must be enabled)|cookies disabled|enable (your )?(cookies|javascript)|javascript (is )?(required|disabled)|(sign|log) ?in to (continue|view|see)|you must (sign|log) ?in|please (sign|log) ?in/i;
 
 export async function readPage(url) {
   let res;
@@ -41,6 +46,7 @@ export async function readPage(url) {
     .trim()
     .slice(0, MAX_TEXT_CHARS);
   if (text.length < 40) return null; // an empty shell (e.g. a JavaScript-only app)
+  if (text.length < GATE_MAX_CHARS && GATE.test(text)) return null;
   return { title, text, finalUrl: res.url };
 }
 

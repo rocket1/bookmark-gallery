@@ -53,51 +53,53 @@
   <!-- ===================== TAB 1: LIST ===================== -->
   <section id="panel-list" class="tab-panel">
 
-    <!-- Filters (search, category, sort, clear) · layout (list / domains / folders) · refresh. -->
+    <!-- Filters (search, tags, sort, clear) · layout (list / domains / folders) · refresh. -->
     <div class="list-controls">
       <div class="search-box">
         <input
           id="search-input"
           type="search"
-          placeholder="Search titles and addresses…"
+          placeholder="Search titles, addresses and tags…"
           autocomplete="off"
           spellcheck="false"
         />
         <span id="filter-count" class="filter-count" hidden></span>
       </div>
 
-      <select id="category-filter" title="Show only a category or kind of file">
-        <option value="all">All bookmarks</option>
-        <!-- Not categories: matched by address (see matchesKind in bookmarks.js). -->
-        <optgroup label="Files">
-          <option value="kind:pdf">PDFs</option>
-          <option value="kind:local">Local files</option>
-        </optgroup>
-        <optgroup label="Categories">
-        <option value="Recipes">Recipes</option>
-        <option value="News &amp; Articles">News &amp; Articles</option>
-        <option value="Video">Video</option>
-        <option value="Images">Images</option>
-        <option value="Music">Music</option>
-        <option value="Social Media">Social Media</option>
-        <option value="Shopping">Shopping</option>
-        <option value="Code &amp; Dev">Code &amp; Dev</option>
-        <option value="Reference &amp; Docs">Reference &amp; Docs</option>
-        <option value="Forum">Forum</option>
-        <option value="Blog">Blog</option>
-        <option value="Other">Other</option>
-        </optgroup>
-      </select>
+      <!-- Tag filter: tick several to show bookmarks with all of them (renderTagFilter in bookmarks.js). -->
+      <div id="tag-filter" class="tag-filter">
+        <button id="tag-filter-btn" class="tag-filter-btn" type="button" aria-haspopup="true" aria-expanded="false"
+          aria-controls="tag-filter-menu">
+          <span class="tag-filter-prefix">Tags:</span>
+          <span id="tag-filter-label" class="tag-filter-label">All tags</span>
+          <span class="views-caret" aria-hidden="true">▾</span>
+        </button>
+        <div id="tag-filter-menu" class="tag-filter-menu" role="group" aria-label="Filter by tags" hidden>
+          <input id="tag-filter-search" class="tag-filter-search" type="search" placeholder="Find a tag…"
+            autocomplete="off" spellcheck="false" aria-label="Find a tag" />
+          <p class="tag-filter-hint">Bookmarks with
+            <select id="tag-filter-match" class="tag-filter-match" aria-label="Show bookmarks with all or some of the ticked tags">
+              <option value="all">all</option>
+              <option value="some">some</option>
+            </select>
+            of the ticked tags are shown.</p>
+          <div id="tag-filter-options" class="tag-filter-options"></div>
+          <p id="tag-filter-empty" class="tag-filter-empty" hidden></p>
+          <button id="tag-filter-clear" class="btn btn-ghost btn-small tag-filter-clear" type="button" hidden>Untick all</button>
+        </div>
+      </div>
 
       <select id="sort-select" title="Sort order">
         <option value="default">Bookmark order</option>
         <option value="newest">Newest first</option>
         <option value="oldest">Oldest first</option>
         <option value="title">Title A–Z</option>
+        <option value="domain">By domain</option>
         <option value="status">Failed first</option>
       </select>
 
-      <button id="clear-filters-btn" class="btn btn-ghost btn-small" hidden>Clear</button>
+      <!-- Keeps its space while there's nothing to clear (.is-idle), so the controls before it never shift. -->
+      <button id="clear-filters-btn" class="btn btn-ghost btn-small is-idle">Clear</button>
 
       <span class="controls-sep" aria-hidden="true"></span>
 
@@ -161,15 +163,11 @@
       </div>
 
       <div class="chart-card">
-        <h2>By category</h2>
-        <div class="chart-row">
-          <div id="pie-category" class="pie"></div>
-          <ul id="legend-category" class="legend"></ul>
+        <div class="chart-head">
+          <h2>Top tags</h2>
+          <p class="chart-sub">Bookmarks with each tag (a bookmark can have several)</p>
         </div>
-        <table class="top-table">
-          <thead><tr><th>#</th><th>Category</th><th>Count</th><th>%</th></tr></thead>
-          <tbody id="table-category"></tbody>
-        </table>
+        <div id="chart-tags" class="bar-list"></div>
       </div>
 
 
@@ -221,8 +219,8 @@
     <div id="chart-tooltip" class="chart-tooltip" role="tooltip" hidden></div>
 
     <p class="insights-note">
-      Category and status are best-effort guesses based on each page's Open Graph tags,
-      structured data, and domain — not a guarantee. Broken/active status only reflects
+      Automatic tags (the type of page) and status are best-effort guesses based on each
+      page's Open Graph tags, structured data, and domain — not a guarantee. Broken/active status only reflects
       bookmarks that have been checked so far.
     </p>
 
@@ -230,7 +228,7 @@
     <div id="ai-card" class="chart-card chart-card-wide ai-card" hidden>
       <div class="chart-head">
         <h2>Your collection, described</h2>
-        <p class="chart-sub">Sends category and site counts (no addresses or titles) to the helper running on this computer, which asks Claude for a short portrait.</p>
+        <p class="chart-sub">Sends tag and site counts (no addresses or titles) to the helper running on this computer, which asks Claude for a short portrait.</p>
       </div>
       <p id="ai-result" class="ai-result" hidden></p>
       <div class="ai-actions">
@@ -423,14 +421,26 @@
         <h2 id="bm-card-title" class="bm-card-title"></h2>
         <p id="bm-card-desc" class="bm-card-desc"></p>
         <dl id="bm-card-facts" class="bm-card-facts"></dl>
+        <!-- Packrat's own tags (browsers don't let add-ons use the browser's bookmark tags). -->
+        <section class="bm-card-tags" aria-labelledby="bm-card-tags-title">
+          <h3 id="bm-card-tags-title" class="bm-card-section-title">Tags</h3>
+          <div class="tag-editor">
+            <ul id="bm-card-tag-list" class="tag-chips" hidden></ul>
+            <input id="bm-card-tag-input" class="tag-input" type="text" list="tag-options"
+              placeholder="Add a tag…" maxlength="40" autocomplete="off" spellcheck="false" aria-label="Add a tag" />
+            <datalist id="tag-options"></datalist>
+          </div>
+        </section>
         <div class="bm-card-actions">
           <button id="bm-card-open" class="btn btn-secondary">Open site</button>
-          <button id="bm-card-ai-btn" class="btn" hidden>Describe with AI</button>
+          <button id="bm-card-ai-btn" class="btn" hidden>Analyze with AI</button>
           <span id="bm-card-ai-status" class="chart-sub" aria-live="polite"></span>
         </div>
         <section id="bm-card-ai" class="bm-card-ai" hidden>
-          <h3>AI description</h3>
+          <h3 class="bm-card-section-title">AI analysis</h3>
           <p id="bm-card-ai-text" class="bm-card-ai-text"></p>
+          <dl id="bm-card-ai-facts" class="bm-card-facts bm-card-ai-facts" hidden></dl>
+          <ul id="bm-card-ai-points" class="bm-card-ai-points" hidden></ul>
         </section>
       </div>
     </article>

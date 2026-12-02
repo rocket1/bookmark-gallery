@@ -66,11 +66,11 @@ throwaway empty profile instead.
 
 - A **virtualized list**: only the rows currently on screen are built as
   DOM elements, so it stays fast even with thousands of bookmarks.
-- **Search** by title or URL, and a **category filter** (Recipes, News &
-  Articles, Video, Shopping, etc., plus PDFs and Local files) that can be combined
-  with the search box.
-- **Sort** by bookmark order, newest/oldest first, title, or failed links first.
-- **Clear** resets the search and category in one click; while either is active, the
+- **Search** by title, URL or tag, and a **tag filter**: tick one or more tags and
+  only bookmarks with all of them are shown (or switch "all" to "some" to show ones
+  with any of them); a find box narrows long tag lists. It combines with the search box.
+- **Sort** by bookmark order, newest/oldest first, title, domain (then title), or failed links first.
+- **Clear** resets the search and tags in one click; while either is active, the
   search box shows how many bookmarks match ("12 of 6,581").
 - **Three layouts** (List · Domains · Folders):
   - **List** — every bookmark, sortable.
@@ -83,12 +83,21 @@ throwaway empty profile instead.
   once any is open. The layout, open
   groups/folders, and sort order are remembered between sessions.
 - Each row shows a thumbnail, title, site name, and description pulled
-  from the page's Open Graph tags, with a status pill (Cached / Loading /
-  Failed / N/A), a ↻ button to re-fetch just that one row, and a 🗑 button
-  to remove the bookmark (undoable — see Clean up). Clicking a row opens the site;
-  the small **info** button after the title (shown on hover or focus) opens a details
-  card instead: preview image, description, address, folder, date added,
-  category, link status, and — if the local helper is running — an AI description.
+  from the page's Open Graph tags, and a status pill while it isn't loaded yet
+  (Queued / Loading / Failed / N/A). Clicking a row opens the site. Hovering it shows
+  three icons on the right: **?** opens a details card, ↻ re-fetches just that one
+  row, and the trash can removes the bookmark (undoable — see Clean up). The details
+  card shows the preview image, description, address, folder, date added, link status,
+  tags, and — if the local helper is running — an AI analysis.
+- **Tags**: a bookmark can have several. Some are automatic: the type of page
+  (recipes, articles, video, images, music, social media, shopping, code, reference,
+  forum, blog; see "How automatic tags work") and the kind of file (pdf, local file);
+  they're drawn in grey. Add your own in the details card (type one, or pick a tag
+  you already use), or let "Analyze with AI" pick them; analyzing again replaces the AI's
+  earlier picks but never a tag you typed. × removes any tag, automatic ones included,
+  and the AI won't add a removed tag back. Click a tag to see every
+  bookmark that has it. They're Packrat's own: browsers don't let extensions use
+  Firefox's bookmark tags.
 - **"Refresh previews"** (click twice to confirm) forgets every saved preview and
   re-fetches each one as its row scrolls into view.
 
@@ -106,14 +115,14 @@ duplicate copies, dead links (of those checked), when you started bookmarking
 - **When you bookmark** — a day-of-week × hour-of-day heatmap.
 
 Hover (or tab to) any bar or cell for its exact value; every chart also has a
-"Show as table" view. Plus three pie charts, each with a legend and a table of
-the top 10 entries with counts and percentages:
+"Show as table" view. **Top tags** counts the bookmarks with each of the 15 most
+used tags. Plus two pie charts, each with a legend and a table of the top 10 entries
+with counts and percentages:
 
 1. **By domain** — always complete, since domain comes straight from the
    URL and doesn't need a page fetch.
 2. **Active vs. broken links** — based on what's actually been checked so
    far (Active / Broken / Not checkable / Unchecked).
-3. **By category** — a best-effort guess per bookmark (see below).
 
 Because checking every bookmark could mean hundreds of network requests,
 Insights only reflects bookmarks that have been fetched already (from
@@ -139,9 +148,9 @@ it, Esc closes it.
 - **Videos**: a card grid of bookmarks on video sites (YouTube, Vimeo, Twitch, …),
   pages that say they're a video, and links straight to video files. Thumbnails come
   from each page's preview image, read only for the cards you scroll to.
-- **PDFs and local files** are in the Bookmarks category menu, under "Files": every
-  address ending in `.pdf` (plus arXiv PDF links), and every bookmark to a file or
-  folder on your computer (`file://`). Neither is ever downloaded. Firefox doesn't let
+- **PDFs and local files** have automatic tags, so they're in the tag filter: `pdf` is
+  every address ending in `.pdf` (plus arXiv PDF links), and `local file` every bookmark
+  to a file or folder on your computer (`file://`). Neither is ever downloaded. Firefox doesn't let
   add-ons open local files, so clicking one copies its address for you to paste into
   the address bar (Chrome opens them if "Allow access to file URLs" is on).
 
@@ -150,8 +159,8 @@ it, Esc closes it.
 A masonry (multi-column, variable height) grid of every bookmark detected as
 an image: direct image links (`.jpg`, `.png`, `.gif`, `.webp`, …), known image
 hosts (Imgur, Flickr, Unsplash, Pexels, Giphy, Tenor, 500px, Pixabay, …), and
-pages whose `og:type` is an image (using their `og:image`). "Images" is also
-available in the category filter on the Bookmarks tab.
+pages whose `og:type` is an image (using their `og:image`). They also get the
+automatic tag `images` on the Bookmarks tab.
 
 Before a card appears, only the first few KB of each image are downloaded to read
 its exact dimensions, so every card goes straight in at its final size, pulses
@@ -174,7 +183,7 @@ no such data get a simpler card that opens the original page. Recipes checked
 before this tab existed are re-fetched once, the first time you open it.
 
 This tab is a **view plugin** — see [pages/views/README.md](pages/views/README.md)
-to add your own (by category, domain, folder, or anything on the page).
+to add your own (by type of page, domain, folder, or anything on the page).
 
 ### Import & sync
 
@@ -193,12 +202,14 @@ and a deleted Reddit item isn't added back on the next sync. Each import has Und
 
 ### Clean up
 
-- **Smart cleanup**: files bookmarks into Other Bookmarks › Smart Cleanup ›
-  *category* (Recipes, Video, Code & Dev, …), with anything unclear going to
-  *Uncategorized*. By default only **loose** bookmarks move (the unfiled ones in
+- **Smart cleanup**: files bookmarks into Other Bookmarks › Smart Cleanup › one folder
+  per type of page, named after the automatic tag (Recipes, Video, Code, …), with
+  anything that has none (or whose one you removed) going to *Untagged*. Folders made
+  by earlier versions (News & Articles, Code & Dev, Uncategorized, …) keep being used.
+  By default only **loose** bookmarks move (the unfiled ones in
   Bookmarks Menu, Other Bookmarks and Mobile) — your own folders and the toolbar
   stay as they are; an "Everything" option also empties your folders (with a
-  warning). A preview shows how many go where, and how many categories are
+  warning). A preview shows how many go where, and how many types are
   guesses because the page hasn't been checked yet. Every move is recorded in
   Recently removed; **Move all back** (or Undo) returns each bookmark to its
   exact folder and position.
@@ -245,25 +256,25 @@ on screen; switching back resumes where that tab left off. The one exception is
 the "Check remaining" pass, which runs in the background on any tab —
 but rows you're looking at always go first, with one request slot kept free for them.
 
-## How category detection works
+## How automatic tags work
 
-There's no reliable universal "category" field on the web, so this is a
+There's no reliable universal "type of page" field on the web, so the automatic tag is a
 best-effort guess, checked in order of how trustworthy the signal is:
 
 1. **Structured data (JSON-LD)** on the page — e.g. `schema.org/Recipe`,
    `NewsArticle`, or `Product` markup, when a site includes it.
 2. **Open Graph type** (`og:type`) — e.g. `video`, `article`, `product`,
    `profile`.
-3. **Known domains** — YouTube/Vimeo → Video, Reddit/Stack Overflow →
-   Forum, Amazon/Etsy → Shopping, GitHub → Code & Dev, Wikipedia →
-   Reference & Docs, major news outlets → News & Articles, and so on.
+3. **Known domains** — YouTube/Vimeo → video, Reddit/Stack Overflow →
+   forum, Amazon/Etsy → shopping, GitHub → code, Wikipedia →
+   reference, major news outlets → articles, and so on.
 4. **Keyword hints** in the title/description — e.g. "recipe",
-   "ingredients", "prep time" → Recipes, catching recipe blogs that don't
+   "ingredients", "prep time" → recipes, catching recipe blogs that don't
    use structured data.
-5. Anything that matches nothing falls into **Other**.
+5. Anything that matches nothing gets no automatic tag.
 
 Bookmarks that haven't been fetched yet still get a lighter guess from
-just their domain and title (rules 3–4 above), so the category filter and
+just their domain and title (rules 3–4 above), so the tag filter and
 chart are useful immediately — accuracy just improves once a bookmark has
 actually been checked.
 
@@ -287,20 +298,23 @@ triggering this in the first place.
 - Re-sort "Failed first" live as checks finish.
 - Export / import the preview cache and trash.
 
-## Optional: AI descriptions (local helper)
+## Optional: AI descriptions and tags (local helper)
 
 `server/` holds a small local Node server you can run yourself with your own
 Anthropic API key. When it's running, Packrat detects it and adds two buttons:
-**"Describe my bookmarks"** in Insights (sends only category and site counts —
-no addresses or titles) and **"Describe with AI"** on a bookmark's details card
-(sends that one bookmark's address, title, description and category). Nothing is
+**"Describe my bookmarks"** in Insights (sends only tag and site counts —
+no addresses or titles) and **"Analyze with AI"** on a bookmark's details card
+(sends that one bookmark's address, title, description and tags, plus
+the names of the tags you've added). The analysis is a summary, what kind of page it is
+and who it's for, key points, and topic tags, which are added to the bookmark (remove any
+you don't want; it won't add those back). Nothing is
 sent until you press one. Without the helper those buttons simply don't appear.
 It isn't part of the store builds; setup is in [server/README.md](server/README.md).
 
 ## Contributing a view
 
 Views (Videos, Recipes, …) are plugins in `pages/views/`. To add one — articles,
-podcasts, anything you can pick out by category, site, folder or page data —
+podcasts, anything you can pick out by type of page, site, folder or page data —
 follow [pages/views/README.md](pages/views/README.md) and open a pull request.
 Browser stores don't allow extensions to load code from outside the package, so
 new views ship with the next release rather than as separate downloads.
