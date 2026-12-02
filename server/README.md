@@ -8,6 +8,8 @@ that need it. Nothing runs until you press a button.
 - **Bookmark card › "Describe with AI"** (`describe-site`): sends one bookmark's address, title,
   description and category. The helper reads the page itself (`lib/read-page.js`) and Claude
   describes it. If the page can't be read, the description uses the saved details alone.
+- **Insights › "Stop helper"** (`shutdown`): sends nothing. The helper answers, then quits,
+  however it was started.
 
 The extension works the same without it. The helper isn't part of the store builds.
 
@@ -49,7 +51,8 @@ on macOS; `~/.mozilla/native-messaging-hosts/` and `~/.config/google-chrome/Nati
 Linux). `launcher/install.js` writes those files. They point at `launcher/host.sh`, which runs
 `launcher/host.js` with the Node you installed it with, since the browser starts it with a bare `PATH`.
 The launcher starts the helper in the background, waits for `/v1/health`, answers, and exits.
-The helper logs to `server/helper.log` and quits after 30 minutes without requests (set
+The helper logs to `server/helper.log` and quits when you press **Stop helper** in Insights, or after
+30 minutes without requests (set
 `BG_IDLE_MINUTES` in `.env` to change that, or 0 for never). `npm start` never quits on its own
 unless `.env` sets it.
 

@@ -165,7 +165,7 @@ to the sites the user bookmarked.
 > "Describe with AI" buttons POST to it, only when pressed. The first sends aggregate
 > category and site counts; the second sends one bookmark's address, title,
 > description and category. The responses are shown as plain text via textContent.
-> Nothing goes to the developer.
+> "Stop helper" POSTs an empty request that makes the helper quit. Nothing goes to the developer.
 >
 > The optional `nativeMessaging` permission is requested only when the user presses "Start helper"
 > (shown only once they've run that helper themselves). It sends `{ "type": "start" }` to a native

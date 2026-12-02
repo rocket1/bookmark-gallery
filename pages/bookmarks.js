@@ -3943,6 +3943,7 @@ let helperCheckedAt = 0;
 let helperSeen = false;    // it has answered here before (persisted): worth offering "Start helper"
 let helperStarting = false;
 let helperStartError = "";
+let helperStopping = false;
 let helperBusy = false;
 let helperError = "";
 let helperResult = null;   // { text, model, at, bookmarkCount, categoryCount } (persisted)
@@ -3951,6 +3952,7 @@ const aiCard = document.getElementById("ai-card");
 const aiRunBtn = document.getElementById("ai-run-btn");
 const aiStatus = document.getElementById("ai-status");
 const aiResult = document.getElementById("ai-result");
+const aiStopBtn = document.getElementById("ai-stop-btn");
 
 function helperHasTask(name) {
   return Boolean(helperInfo && Array.isArray(helperInfo.tasks) && helperInfo.tasks.includes(name));
@@ -4125,15 +4127,21 @@ function renderHelperCard() {
   if (offerStart) {
     aiRunBtn.disabled = helperStarting;
     aiRunBtn.textContent = helperStarting ? "Starting…" : "Start helper";
+    aiStopBtn.hidden = true;
     showStartStatus(aiStatus);
     return;
   }
-  aiRunBtn.disabled = helperBusy;
+  aiRunBtn.disabled = helperBusy || helperStopping;
   aiRunBtn.textContent = helperBusy ? "Thinking…" : helperResult ? "Describe again" : "Describe my bookmarks";
+  aiStopBtn.hidden = !helperHasTask("shutdown"); // older helpers can't be stopped from here
+  aiStopBtn.disabled = helperBusy || helperStopping;
+  aiStopBtn.textContent = helperStopping ? "Stopping…" : "Stop helper";
 
   aiStatus.classList.toggle("ai-status-error", Boolean(helperError));
   if (helperError) {
     aiStatus.textContent = helperError;
+  } else if (helperStopping) {
+    aiStatus.textContent = "Stopping the helper…";
   } else if (helperBusy) {
     aiStatus.textContent = "Asking your local helper…";
   } else if (helperResult) {
@@ -4148,7 +4156,35 @@ function renderHelperCard() {
   }
 }
 
+// Works whoever started it (Start helper or npm run helper). Afterwards the card offers Start helper.
+async function stopHelper() {
+  if (helperStopping || !helperInfo) return;
+  helperStopping = true;
+  helperError = "";
+  renderHelperCard();
+  try {
+    const res = await fetch(HELPER_URL + "/v1/tasks/shutdown", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      credentials: "omit",
+      signal: AbortSignal.timeout(5000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
+    helperInfo = null;
+  } catch (e) {
+    const message = String(e && e.message ? e.message : e);
+    if (NETWORK_ERROR.test(message)) helperInfo = null; // it was already gone
+    else helperError = e && e.name === "TimeoutError" ? "The helper didn't answer." : message;
+  } finally {
+    helperStopping = false;
+    renderHelperViews();
+  }
+}
+
 aiRunBtn.addEventListener("click", () => (helperInfo ? describeCollection() : startHelper()));
+aiStopBtn.addEventListener("click", stopHelper);
 
 /* ============================================================
    Bookmark details card (click a row in the Bookmarks list)

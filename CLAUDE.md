@@ -243,7 +243,9 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `server/launcher/host.js`, registered per browser by `npm run helper:launcher` (`install.js`, macOS/Linux;
   Chrome needs exact IDs, so it derives the unpacked one from the `dist/chrome` path); it starts the
   server detached with `BG_IDLE_MINUTES=30` (`middleware/idle.js`) and logs to `server/helper.log`.
-  Its stdout is the message pipe, so never `console.log` there. "Your collection, described"
+  Its stdout is the message pipe, so never `console.log` there. `#ai-stop-btn` (`stopHelper`, Insights only)
+  POSTs the `shutdown` task (`tasks/shutdown.js`: answers, then exits) and shows only when the helper lists
+  that task. "Your collection, described"
   (`#ai-card`) POSTs `collectCategorySummary()` (aggregate category/domain counts only, never
   URLs or titles) to `/v1/tasks/describe-collection` **only on button press**, never automatically.
   The result is saved under `bmgallery::helper::describe` and rendered with `textContent`. Server:

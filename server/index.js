@@ -14,6 +14,7 @@ import { logger } from "./middleware/logger.js";
 import { claude } from "./middleware/claude.js";
 import { describeCollection } from "./tasks/describe-collection.js";
 import { describeSite } from "./tasks/describe-site.js";
+import { shutdown } from "./tasks/shutdown.js";
 
 // Must match HELPER_URL in pages/bookmarks.js.
 const PORT = Number(process.env.BG_HELPER_PORT) || 41777;
@@ -23,20 +24,23 @@ const allowedOrigins = (process.env.BG_ALLOWED_ORIGINS || "").split(",").map((s)
 const IDLE_MINUTES = Number(process.env.BG_IDLE_MINUTES) || 0;
 const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 
+function quit(reason) {
+  console.log(`${new Date().toLocaleTimeString()} ${reason}`);
+  process.exit(0);
+}
+
 const app = createApp({ version })
   .use(logger())
   .use(localOnly({ port: PORT, allowedOrigins }))
   .use(idleShutdown({
     minutes: IDLE_MINUTES,
-    onIdle() {
-      console.log(`${new Date().toLocaleTimeString()} No requests for ${IDLE_MINUTES} minutes, so the helper is quitting.`);
-      process.exit(0);
-    },
+    onIdle: () => quit(`No requests for ${IDLE_MINUTES} minutes, so the helper is quitting.`),
   }))
   .use(jsonBody())
   .use(claude({ model: process.env.BG_MODEL || "claude-opus-5-5" }))
   .task("describe-collection", describeCollection)
-  .task("describe-site", describeSite);
+  .task("describe-site", describeSite)
+  .task("shutdown", shutdown({ onStop: () => quit("Stopped from Packrat.") }));
 
 await app.listen(PORT, HOST);
 console.log(`Packrat helper listening on http://${HOST}:${PORT}`);
