@@ -52,6 +52,7 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
 | `ctx.ensureData(b)` | Queue a fetch if the bookmark is unchecked, or a re-fetch if it was checked before this `extract()` version. Call it for the bookmarks you show. |
 | `ctx.isPending(b)` | True while its page is queued or loading. |
 | `ctx.category(b)`, `ctx.hostname(url)` | The app's page-type guess (`"Video"`, `"Recipes"`, `"Images"`, … or `"Other"`; users see it as an automatic tag) and the hostname. |
+| `ctx.hasTag(b, ...tags)` | True if the bookmark has any of these tags: automatic ones (`"recipes"` for the page type above, unless the person removed it) or ones the person or the AI added. Prefer it over `ctx.category` in `match()`, so a tag the person adds or removes moves a bookmark in or out of your view. |
 | `ctx.plural(n, "thing")`, `ctx.formatDate(ts)` | Formatting helpers. |
 | `ctx.isActive()`, `ctx.scheduleRender()` | Whether the tab is showing; ask for a throttled re-render. |
 | `ctx.open(b)` | Open the bookmark in a new tab. Resolves `false` if the browser refused (e.g. `file:` URLs in Firefox). |

@@ -401,8 +401,8 @@
     ui.grid = el("div", "recipes-grid");
     ui.sentinel = el("div", "recipes-sentinel");
     ui.empty = el("p", "empty-state",
-      "No recipe bookmarks found yet. Recipes are recognised from a page's recipe data, or a recipe-sounding " +
-      "title or site — use \"Check remaining\" in the header to check more bookmarks.");
+      "No recipe bookmarks found yet. Recipes are recognised from a page's recipe data, a recipe-sounding " +
+      "title or site, or a \"recipes\" tag you add — use \"Check remaining\" in the header to check more bookmarks.");
     ui.empty.hidden = true;
     ui.scroll.append(ui.grid, ui.sentinel, ui.empty);
 
@@ -751,8 +751,10 @@
     title: "Your recipe bookmarks as recipe cards",
     stylesheet: "views/recipes.css",
     dataVersion: DATA_VERSION,
-    // Anything whose page carries recipe data, plus anything that looks like a recipe.
-    match: (bookmark, ctx) => ctx.data(bookmark) != null || ctx.category(bookmark) === "Recipes",
+    // Anything whose page carries recipe data, plus anything tagged as a recipe: automatically (the page
+    // looks like one) or by the person or the AI, e.g. a cooking video. Removing the tag takes a
+    // look-alike back out.
+    match: (bookmark, ctx) => ctx.data(bookmark) != null || ctx.hasTag(bookmark, "recipes", "recipe"),
     extract,
     mount,
     render,

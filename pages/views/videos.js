@@ -3,8 +3,9 @@
 /* ============================================================
    Videos view plugin
    ============================================================
-   Every video bookmark as a thumbnail card: the app's "Video" category
-   (video sites, og:type video.*) plus links straight to video files.
+   Every video bookmark as a thumbnail card: anything tagged "video",
+   automatically (video sites, og:type video.*) or by the person or the AI,
+   plus links straight to video files.
    Thumbnails are each page's og:image, so the shown cards' pages are
    fetched (only while this view is on screen). Search, sort, and cards
    rendered a page at a time as you scroll.
@@ -226,7 +227,8 @@
     ui.empty.textContent = total
       ? "No videos match your search."
       : "No video bookmarks found yet. Videos are recognised from video sites (YouTube, Vimeo, Twitch, …), a page " +
-        "that says it's a video, or a link straight to a video file. Use \"Check remaining\" in the header to check more bookmarks.";
+        "that says it's a video, a \"video\" tag you add, or a link straight to a video file. Use \"Check remaining\" " +
+        "in the header to check more bookmarks.";
   }
 
   Packrat.registerView({
@@ -234,7 +236,8 @@
     label: "Videos",
     title: "Thumbnail cards of every video bookmark",
     stylesheet: "views/videos.css",
-    match: (b, ctx) => ctx.category(b) === "Video" || isVideoFile(b.url),
+    // Removing the "video" tag takes a page back out; a link straight to a video file always stays.
+    match: (b, ctx) => ctx.hasTag(b, "video", "videos") || isVideoFile(b.url),
     mount,
     render,
   });

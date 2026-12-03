@@ -211,7 +211,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   URLs (Firefox always; Chrome without "Allow access to file URLs"), so it copies the address and says
   so. Non-web rows say "Local file" + the path (`nonWebLabel` / `localFilePath`) rather than the cached
   "bookmarklet" text.
-- **Videos view** (`views/videos.js` + `.css`): card grid of category "Video" plus video-file URLs; fetches
+- **Videos view** (`views/videos.js` + `.css`): card grid of anything tagged "video"/"videos" (`ctx.hasTag`, so
+  added and removed tags count, like Recipes) plus video-file URLs; fetches
   only the shown cards' pages (for og:image); cards are real `<a target=_blank>` links.
 - **Insights extras** (`renderInsightsExtras`, called from `renderInsights`): KPI tiles,
   timeline (per year, or per month if < 2 years span), dead links by year (`isLikelyDead`
@@ -268,7 +269,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
 - **Recipes view** (`views/recipes.js`): `extract` finds a schema.org Recipe in JSON-LD
   (`@graph`, `mainEntity`, array `@type`) or microdata, reduces everything to plain text
   (`plainText` via `Packrat.parseHtml`), keeps only http(s) image URLs, and returns null without
-  ingredients or steps. Matches `ctx.data(b)` or category "Recipes". Cards are cached per
+  ingredients or steps. Matches `ctx.data(b)` or the tag "recipes"/"recipe" (`ctx.hasTag`: automatic or added, so a
+  cooking video the person or AI tagged shows up, and removing the tag takes a false match out). Cards are cached per
   record (`entryCache`) so throttled re-renders reuse elements; `syncChildren()` only moves cards
   whose position changed (never `replaceChildren` the grid — re-inserting hundreds of cards
   stuttered the scroll); infinite scroll in `PAGE_SIZE` pages (`showMoreIfNearEnd` keeps filling

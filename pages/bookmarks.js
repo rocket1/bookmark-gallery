@@ -4532,6 +4532,11 @@ function makeViewContext(view) {
     /** Fetch the page if it's unchecked, or re-fetch it if it was checked before this view's extract() existed. */
     ensureData: (bookmark) => ensureViewData(view, bookmark),
     category: getCategoryForBookmark,
+    /** True if the bookmark has any of these tags: automatic (from its page type) or added by the person or the AI. */
+    hasTag: (bookmark, ...names) => {
+      const tags = tagsOf(bookmark);
+      return names.some((name) => tags.includes(normalizeTag(name)));
+    },
     hostname: hostnameOf,
     plural,
     formatDate,
