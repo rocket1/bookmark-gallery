@@ -315,7 +315,9 @@ triggering this in the first place.
 ## Optional: AI descriptions and tags (local helper)
 
 `server/` holds a small local Node server you can run yourself with your own
-Anthropic API key. When it's running, Packrat detects it and adds two buttons:
+Anthropic API key. The first time you use an AI feature, Packrat asks for the key and the
+helper's launcher keeps it in your Keychain (Packrat doesn't store it). When the helper is
+running, Packrat detects it and adds two buttons:
 **"Describe my bookmarks"** in Insights (sends only tag and site counts —
 no addresses or titles) and **"Analyze with AI"** on a bookmark's details card
 (sends that one bookmark's address, title, description and tags, plus

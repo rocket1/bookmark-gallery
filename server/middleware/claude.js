@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { HttpError } from "../lib/app.js";
+import { keyHint, readStoredKey } from "../lib/api-key.js";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const MODEL_ID = /^claude-[a-z0-9.-]{1,60}$/;
@@ -18,12 +19,43 @@ const MODELS_TTL_MS = 10 * 60 * 1000;
  * X-Packrat-Effort headers (the extension's Insights › AI settings).
  * `ctx.ai.models()` lists the models the API key can use, with their effort levels.
  *
- * Credentials come from the environment: ANTHROPIC_API_KEY (see server/.env.example),
- * or an `ant auth login` profile.
+ * The API key: ANTHROPIC_API_KEY from server/.env if set, else the one Packrat saved in the
+ * system keychain (lib/api-key.js; the extension asks for it the first time an AI task answers
+ * "no_api_key"), else whatever else the SDK finds (an `ant auth login` profile). Call
+ * reloadKey() after the saved one changes; keyStatus() says where it came from, never the key.
  */
 export function claude({ model: defaultModel = "claude-opus-5-5", effort: defaultEffort = "low" } = {}) {
   let client = null;
   let modelsCache = null; // { at, list }
+  let key = { value: "", source: null }; // source: "env" | "keychain" | "keyring" | "file" | null
+
+  async function reloadKey() {
+    client = null;
+    modelsCache = null;
+    const fromEnv = process.env.ANTHROPIC_API_KEY || "";
+    if (fromEnv) {
+      key = { value: fromEnv, source: "env" };
+    } else {
+      let stored = null;
+      try {
+        stored = await readStoredKey();
+      } catch (err) {
+        console.error(err.message);
+      }
+      key = stored ? { value: stored.key, source: stored.store } : { value: "", source: null };
+    }
+    return keyStatus();
+  }
+
+  // For /v1/health and the extension's Insights › AI. The last four characters only.
+  function keyStatus() {
+    return { source: key.source, hint: keyHint(key.value) };
+  }
+
+  function getClient() {
+    client ??= new Anthropic(key.value ? { apiKey: key.value } : {});
+    return client;
+  }
 
   async function ask({ system, prompt, maxTokens = 16000, schema = null, model = defaultModel, effort = defaultEffort }) {
     // Some models take no effort setting (or not this level), and the API rejects it there.
@@ -32,8 +64,7 @@ export function claude({ model: defaultModel = "claude-opus-5-5", effort: defaul
     if (info && !info.efforts.includes(effort)) effort = null;
     let response;
     try {
-      client ??= new Anthropic();
-      response = await client.beta.messages.create({
+      response = await getClient().beta.messages.create({
         model,
         max_tokens: maxTokens,
         output_config: { ...(effort ? { effort } : {}), ...(schema ? { format: { type: "json_schema", schema } } : {}) },
@@ -44,7 +75,7 @@ export function claude({ model: defaultModel = "claude-opus-5-5", effort: defaul
         messages: [{ role: "user", content: prompt }],
       });
     } catch (err) {
-      throw toHttpError(err);
+      throw toHttpError(err, key.source);
     }
 
     if (response.stop_reason === "refusal") {
@@ -80,8 +111,7 @@ export function claude({ model: defaultModel = "claude-opus-5-5", effort: defaul
     if (modelsCache && Date.now() - modelsCache.at < MODELS_TTL_MS) return modelsCache.list;
     const list = [];
     try {
-      client ??= new Anthropic();
-      for await (const m of client.models.list()) {
+      for await (const m of getClient().models.list()) {
         const caps = m.capabilities;
         if (caps && caps.structured_outputs && caps.structured_outputs.supported === false) continue;
         const effort = caps && caps.effort;
@@ -89,13 +119,13 @@ export function claude({ model: defaultModel = "claude-opus-5-5", effort: defaul
         list.push({ id: m.id, name: m.display_name || m.id, efforts });
       }
     } catch (err) {
-      throw toHttpError(err);
+      throw toHttpError(err, key.source);
     }
     modelsCache = { at: Date.now(), list };
     return list;
   }
 
-  return async (ctx, next) => {
+  const middleware = async (ctx, next) => {
     const requested = (name) => String(ctx.req.headers[name] || "").trim();
     const model = requested("x-packrat-model") || defaultModel;
     const effort = requested("x-packrat-effort") || defaultEffort;
@@ -107,14 +137,24 @@ export function claude({ model: defaultModel = "claude-opus-5-5", effort: defaul
       model,
       effort,
       defaults: { model: defaultModel, effort: defaultEffort },
+      keyStatus,
+      reloadKey,
     };
     await next();
   };
+  // index.js loads the key before listening and reports keyStatus() in /v1/health.
+  middleware.reloadKey = reloadKey;
+  middleware.keyStatus = keyStatus;
+  return middleware;
 }
 
-function toHttpError(err) {
+// `source`: where the key came from (keyStatus). Codes the extension acts on: "no_api_key" and
+// "bad_api_key" open its API key box, so they're only used when a key pasted there would fix it.
+function toHttpError(err, source) {
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-    return new HttpError(502, "Anthropic rejected the credentials. Check ANTHROPIC_API_KEY in server/.env.");
+    if (source === "env") return new HttpError(502, "Anthropic rejected the API key in server/.env (ANTHROPIC_API_KEY).");
+    if (source) return new HttpError(502, "Anthropic no longer accepts the saved API key. Paste a new one.", "bad_api_key");
+    return new HttpError(502, "Anthropic rejected the credentials the helper found.");
   }
   if (err instanceof Anthropic.RateLimitError) {
     return new HttpError(429, "Anthropic rate limit reached. Try again in a minute.");
@@ -127,10 +167,11 @@ function toHttpError(err) {
   }
   // Raised before any request is sent, e.g. no credentials found.
   if (err instanceof Anthropic.AnthropicError || /authentication|credential/i.test(String(err && err.message))) {
+    if (/authentication|credential/i.test(err.message)) {
+      return new HttpError(503, "There's no Anthropic API key yet. Add yours to use AI.", "no_api_key");
+    }
     console.error(err);
-    return new HttpError(502, /authentication|credential/i.test(err.message)
-      ? "No Anthropic credentials found. Set ANTHROPIC_API_KEY in server/.env."
-      : `Anthropic client error: ${err.message}`);
+    return new HttpError(502, `Anthropic client error: ${err.message}`);
   }
   return err;
 }

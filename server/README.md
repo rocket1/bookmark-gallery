@@ -22,6 +22,8 @@ that need it. Nothing runs until you press a button.
   `.env`), and every AI answer includes its token `usage`, which the extension adds up.
 - **Insights › "Stop helper"** (`shutdown`): sends nothing. The helper answers, then quits,
   however it was started.
+- **The API key** (`reload-key`, and the launcher's `set-key` / `remove-key`): see
+  [Your API key](#your-api-key).
 
 The extension works the same without it. The helper isn't part of the store builds.
 
@@ -30,15 +32,36 @@ The extension works the same without it. The helper isn't part of the store buil
 ```sh
 cd server
 npm install
-cp .env.example .env        # then put your key in ANTHROPIC_API_KEY
 npm start                   # or `npm run dev` to restart on file changes
 ```
 
 It listens on `http://127.0.0.1:41777` (localhost only). Open the gallery's Insights tab and the
 card appears. The extension checks for the helper each time you open Insights, at most every 15s.
 
-Needs Node 22.9+ (for `--env-file-if-exists`). The key is an Anthropic **API** key from the Claude Console. A claude.ai
-subscription doesn't include API access.
+Needs Node 22.9+ (for `--env-file-if-exists`).
+
+## Your API key
+
+The AI features need an Anthropic **API** key, from the [Claude Console](https://platform.claude.com/settings/keys).
+Requests are billed to that Console account. A claude.ai subscription doesn't include API access.
+
+**Let Packrat ask for it** (needs the launcher, below). The first time an AI feature runs without a
+key, the helper answers `no_api_key` and Packrat opens a box asking for one. Packrat hands the key to
+the launcher over native messaging, never over HTTP, and doesn't store it itself. The launcher checks
+it with Anthropic (listing models, which uses no tokens), then saves it (`lib/api-key.js`):
+
+- macOS: the login Keychain, as the generic password "Packrat helper";
+- Linux: the Secret Service keyring through `secret-tool` (libsecret-tools), or without one, a file
+  only you can read, `~/.config/packrat-helper/api-key` (mode 600).
+
+Packrat then tells the running helper to re-read it (`reload-key`) and runs the task again. Insights ›
+AI shows where the key comes from (its last four characters only) with **Change key** and **Remove
+key**. If Anthropic stops accepting a saved key, the helper answers `bad_api_key` and the box opens
+again. Like any key on your computer, programs running as you could still read it. What the Keychain
+adds is that it isn't a plain file in the repo folder that a backup or a commit could pick up.
+
+**Or put it in `server/.env`**: `cp .env.example .env` and set `ANTHROPIC_API_KEY`. That one wins
+over a saved key, and Packrat says so rather than offering to change it.
 
 ## Start it from the extension (optional)
 
@@ -79,8 +102,8 @@ unless `.env` sets it.
 
 | Request | Answer |
 |---|---|
-| `GET /v1/health` | `{ app: "packrat-helper", version, tasks: [...] }`. The extension's detection probe. |
-| `POST /v1/tasks/<name>` (JSON body) | The task's JSON result, or `{ error: { message } }` with a 4xx/5xx status. |
+| `GET /v1/health` | `{ app: "packrat-helper", version, tasks: [...], ai: { key: { source, hint } } }`. The extension's detection probe. `source` is `env`, `keychain`, `keyring`, `file` or `null`; `hint` is the key's last four characters. |
+| `POST /v1/tasks/<name>` (JSON body) | The task's JSON result, or `{ error: { message, code? } }` with a 4xx/5xx status. `code` is `no_api_key` or `bad_api_key` when a key pasted into Packrat would fix it. |
 
 ```sh
 curl -s localhost:41777/v1/health
@@ -103,8 +126,8 @@ const app = createApp({ version })
 ```
 
 A middleware is `async (ctx, next) => { …; await next(); … }`. Put things on `ctx` (like `ctx.ai`)
-or `ctx.state` for later middleware and tasks. Throw `new HttpError(status, message)` to answer with
-an error. The message is shown to the user.
+or `ctx.state` for later middleware and tasks. Throw `new HttpError(status, message, code?)` to answer with
+an error. The message is shown to the user; `code` is for the extension to act on.
 
 A task is `async (input, ctx) => result`. It doesn't have to use AI. To add one:
 
@@ -122,4 +145,5 @@ The helper spends your API credits, so `middleware/security.js` only accepts:
 - requests with no `Origin` (local tools such as curl).
 
 The launcher has no port: the browser talks to it over stdin/stdout, and only the extension IDs in
-its manifest may start it. All it can do is start this helper.
+its manifest may start it. All it can do is start this helper and save or remove the API key. It
+never sends the key back.

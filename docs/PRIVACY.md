@@ -74,8 +74,16 @@ short analysis and picks tags. Nothing is sent until you press the button.
 Once the helper has run, the extension shows a **Start helper** button when it isn't running. If
 you've also installed the helper's launcher (part of the same source code), pressing it starts the
 helper for you. This uses the optional "native messaging" permission, which the browser asks
-you for the first time you press the button. The only message sent to the launcher is "start"; it
-runs on your computer and sends nothing anywhere.
+you for the first time you press the button. The launcher runs on your computer.
+
+The helper needs your own Anthropic API key. The first time you use an AI feature without one,
+the extension asks for it. When you press **Save key**, the extension hands the key to the
+launcher (native messaging, on your computer). The launcher checks it with Anthropic, by listing
+the AI models the key can use, and saves it on your computer: in the macOS Keychain, or on Linux in
+your system keyring (or, without one, a file only you can read). The extension itself doesn't store
+the key. It only sees the key's last four characters afterwards, to show which one is saved. You can
+change or remove the key in Insights › AI. The key is only ever sent to Anthropic, and the developer
+receives nothing.
 
 ## Import & sync (optional)
 

@@ -119,9 +119,11 @@ the sites' own favicons):
   types a Reddit password into the extension.
 - **nativeMessaging** (optional, requested at runtime) — Only for the optional local helper:
   the extension asks the user's own launcher program (`server/launcher/` in the repository, which
-  the user installs themselves) to start the helper on their computer. It's requested only when
-  the user presses "Start helper", which only appears once they've run the helper. The only
-  message sent is `{ "type": "start" }`.
+  the user installs themselves) to start the helper on their computer, and to save the user's own
+  Anthropic API key there when they paste it into Packrat (the launcher keeps it in the system
+  keychain; the extension doesn't store it). It's requested only when the user presses "Start
+  helper" or "Save key", which only appear once they've run the helper. The messages are
+  `{ "type": "start" }`, `{ "type": "set-key", "key": … }` and `{ "type": "remove-key" }`.
 - **unlimitedStorage** — The preview cache for a large collection (tens of thousands
   of bookmarks) exceeds the default 10 MB quota.
 - **Host permission `<all_urls>`** — Bookmarks can point to any website. The extension
@@ -172,8 +174,11 @@ to the sites the user bookmarked.
 > "Stop helper" POSTs an empty request that makes the helper quit. Nothing goes to the developer.
 >
 > The optional `nativeMessaging` permission is requested only when the user presses "Start helper"
-> (shown only once they've run that helper themselves). It sends `{ "type": "start" }` to a native
-> host the user installs from the repository (`server/launcher/`), which starts the helper.
+> or "Save key" (shown only once they've run that helper themselves). It sends `{ "type": "start" }`
+> to a native host the user installs from the repository (`server/launcher/`), which starts the
+> helper. "Save key" sends the Anthropic API key the user pasted (`{ "type": "set-key", "key": … }`)
+> to the same host, which checks it with Anthropic and saves it in the OS keychain; the extension
+> never stores the key. "Remove key" sends `{ "type": "remove-key" }`.
 >
 > "Import & sync" (optional): "Connect Reddit" uses identity.launchWebAuthFlow with Reddit's
 > OAuth (scopes identity + history; the user registers their own Reddit "installed app" and

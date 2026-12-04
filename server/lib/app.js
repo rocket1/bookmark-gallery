@@ -4,22 +4,25 @@
 //   app.task("name", async (input, ctx) => result)          POST /v1/tasks/name → JSON result
 //
 // After the middleware chain, the built-in router answers:
-//   GET  /v1/health        { app, version, tasks: [names] }  (the extension's detection probe)
+//   GET  /v1/health        { app, version, tasks: [names], ...healthInfo() }  (the extension's detection probe)
 //   POST /v1/tasks/<name>  runs that task with the parsed JSON body
 import http from "node:http";
 
 export const APP_ID = "packrat-helper";
 
 // Throw one of these from middleware or a task to answer with that status;
-// its message is shown to the user, so keep it human-readable.
+// its message is shown to the user, so keep it human-readable. `code` is for the
+// extension to act on (e.g. "no_api_key" opens its API key box).
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code = undefined) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
-export function createApp({ version = "0.0.0" } = {}) {
+// `healthInfo()` adds fields to the health answer (e.g. whether there's an API key).
+export function createApp({ version = "0.0.0", healthInfo = () => ({}) } = {}) {
   const stack = [];
   const tasks = new Map();
 
@@ -45,7 +48,7 @@ export function createApp({ version = "0.0.0" } = {}) {
   async function route(ctx) {
     const { method, path } = ctx;
     if (method === "GET" && path === "/v1/health") {
-      return ctx.send(200, { app: APP_ID, version, tasks: [...tasks.keys()] });
+      return ctx.send(200, { app: APP_ID, version, tasks: [...tasks.keys()], ...healthInfo() });
     }
     const match = path.match(/^\/v1\/tasks\/([\w-]+)$/);
     if (match) {
@@ -85,7 +88,8 @@ export function createApp({ version = "0.0.0" } = {}) {
     } catch (err) {
       const status = err instanceof HttpError ? err.status : 500;
       if (!(err instanceof HttpError)) console.error(err);
-      ctx.send(status, { error: { message: status >= 500 && !(err instanceof HttpError) ? "Internal error — see the helper's console." : err.message } });
+      const message = status >= 500 && !(err instanceof HttpError) ? "Internal error — see the helper's console." : err.message;
+      ctx.send(status, { error: { message, ...(err instanceof HttpError && err.code ? { code: err.code } : {}) } });
     }
   }
 

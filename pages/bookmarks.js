@@ -4825,6 +4825,35 @@ function helperHasTask(name) {
   return Boolean(helperInfo && Array.isArray(helperInfo.tasks) && helperInfo.tasks.includes(name));
 }
 
+// Where the running helper's API key comes from: { source: "env" | "keychain" | "keyring" | "file" | null,
+// hint: its last four characters }. null when it isn't running, or is one from before keys could be saved.
+function helperKey() {
+  return (helperInfo && helperInfo.ai && helperInfo.ai.key) || null;
+}
+
+// The Error for a helper task's failed answer, keeping the helper's error code (e.g. "no_api_key").
+function helperTaskError(res, data) {
+  const e = new Error((data.error && data.error.message) || `HTTP ${res.status}`);
+  if (data.error && typeof data.error.code === "string") e.code = data.error.code;
+  return e;
+}
+
+// A task failed for want of a key the person can paste (none yet, or Anthropic stopped accepting it).
+function needsApiKey(e) {
+  return Boolean(e && (e.code === "no_api_key" || e.code === "bad_api_key"));
+}
+
+// "Thinking…" buttons: greyed and inert (their click handlers check isButtonBusy), but not
+// `disabled`, which would drop keyboard focus to the page, so Esc would stop closing the card.
+function setButtonBusy(button, busy) {
+  if (busy) button.setAttribute("aria-disabled", "true");
+  else button.removeAttribute("aria-disabled");
+}
+
+function isButtonBusy(button) {
+  return button.getAttribute("aria-disabled") === "true";
+}
+
 // "Start helper" asks the launcher (server/launcher, a native messaging host) to start it.
 // nativeMessaging is optional, so the browser only asks people who press that button.
 const LAUNCHER_DECLARED = Boolean(browser.permissions) &&
@@ -4954,6 +4983,7 @@ async function describeCollection() {
   helperBusy = true;
   helperError = "";
   renderHelperCard();
+  let keyProblem = null;
   try {
     const res = await trackedFetch("helper", HELPER_URL + "/v1/tasks/describe-collection", {
       method: "POST",
@@ -4963,7 +4993,7 @@ async function describeCollection() {
       signal: AbortSignal.timeout(180000),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
+    if (!res.ok) throw helperTaskError(res, data);
     recordAiUsage("describe-collection", data);
     helperResult = {
       text: String(data.text || ""),
@@ -4975,7 +5005,10 @@ async function describeCollection() {
     browser.storage.local.set({ [HELPER_RESULT_KEY]: helperResult }).catch(() => {});
   } catch (e) {
     const message = String(e && e.message ? e.message : e);
-    if (NETWORK_ERROR.test(message)) {
+    if (needsApiKey(e)) {
+      keyProblem = e;
+      helperError = e.code === "bad_api_key" ? message : "Add your Anthropic API key to use this.";
+    } else if (NETWORK_ERROR.test(message)) {
       helperError = "Couldn't reach the helper. Is it still running?";
       helperInfo = null;
     } else if (e && e.name === "TimeoutError") {
@@ -4987,6 +5020,7 @@ async function describeCollection() {
     helperBusy = false;
     renderHelperCard();
   }
+  if (keyProblem) openAiKeyDialog({ problem: keyProblem, then: describeCollection });
 }
 
 function renderHelperCard() {
@@ -4998,13 +5032,13 @@ function renderHelperCard() {
   if (helperResult) aiResult.textContent = helperResult.text; // model output: text only, never HTML
 
   if (offerStart) {
-    aiRunBtn.disabled = helperStarting;
+    setButtonBusy(aiRunBtn, helperStarting);
     aiRunBtn.textContent = helperStarting ? "Starting…" : "Start helper";
     aiStopBtn.hidden = true;
     showStartStatus(aiStatus);
     return;
   }
-  aiRunBtn.disabled = helperBusy || helperStopping;
+  setButtonBusy(aiRunBtn, helperBusy || helperStopping);
   aiRunBtn.textContent = helperBusy ? "Thinking…" : helperResult ? "Describe again" : "Describe my bookmarks";
   aiStopBtn.hidden = !helperHasTask("shutdown"); // older helpers can't be stopped from here
   aiStopBtn.disabled = helperBusy || helperStopping;
@@ -5056,7 +5090,11 @@ async function stopHelper() {
   }
 }
 
-aiRunBtn.addEventListener("click", () => (helperInfo ? describeCollection() : startHelper()));
+aiRunBtn.addEventListener("click", () => {
+  if (isButtonBusy(aiRunBtn)) return;
+  if (helperInfo) describeCollection();
+  else startHelper();
+});
 aiStopBtn.addEventListener("click", stopHelper);
 
 /* ---------- Insights › AI: model, effort and token usage ----------
@@ -5187,9 +5225,12 @@ function renderAiWidget() {
   setSelectOptions(aiEffortSelect, effortOptions, chosen && !levels.length ? "" : aiEffort);
   aiEffortSelect.disabled = !running || !models.length || (chosen && !levels.length);
 
-  aiSettingsNote.classList.toggle("ai-status-error", Boolean(running && aiInfo && aiInfo.error));
-  aiSettingsNote.textContent = running && aiInfo && aiInfo.error
-    ? aiInfo.error
+  renderAiKeyRow();
+  // No key yet: the key row above says so (and offers to add one).
+  const infoError = running && aiInfo && aiInfo.error && aiInfo.code !== "no_api_key" ? aiInfo.error : "";
+  aiSettingsNote.classList.toggle("ai-status-error", Boolean(infoError));
+  aiSettingsNote.textContent = infoError
+    ? infoError
     : "Used by “Analyze with AI” and “Describe my bookmarks” from their next request. Higher effort thinks longer and uses more tokens.";
 
   const t = aiStats.total;
@@ -5237,6 +5278,185 @@ aiUsageReset.addEventListener("click", () => {
     aiStats = emptyAiStats();
     browser.storage.local.set({ [AI_STATS_KEY]: aiStats }).catch(() => {});
     renderAiWidget();
+  });
+});
+
+/* ---------- The API key: asked for the first time an AI task needs one ----------
+   An AI task answering "no_api_key" (none yet) or "bad_api_key" (Anthropic stopped accepting the
+   saved one) opens this box, and the task runs again once a key is saved. The key goes to the
+   launcher over native messaging (server/launcher/host.js), which checks it with Anthropic and
+   saves it in the system keychain (server/lib/api-key.js); the helper reads it from there.
+   Packrat never stores it: the field is cleared as soon as it's sent or the box closes.
+   ANTHROPIC_API_KEY in server/.env, when set, wins over a saved key. */
+
+const AI_KEY_FORMAT = /^sk-ant-[A-Za-z0-9_-]{20,300}$/; // KEY_FORMAT in server/lib/api-key.js
+const AI_KEY_STORES = {
+  keychain: "your Mac's Keychain",
+  keyring: "your system keyring",
+  file: "a file only you can read (~/.config/packrat-helper/api-key)",
+};
+const aiKeyDialog = document.getElementById("ai-key-dialog");
+const aiKeyForm = document.getElementById("ai-key-form");
+const aiKeyReason = document.getElementById("ai-key-reason");
+const aiKeyInput = document.getElementById("ai-key-input");
+const aiKeyStatus = document.getElementById("ai-key-status");
+const aiKeyWhere = document.getElementById("ai-key-where");
+const aiKeySave = document.getElementById("ai-key-save");
+const aiKeyCancel = document.getElementById("ai-key-cancel");
+const aiKeyRow = document.getElementById("ai-key-row");
+const aiKeyState = document.getElementById("ai-key-state");
+const aiKeyAddBtn = document.getElementById("ai-key-add");
+const aiKeyRemoveBtn = document.getElementById("ai-key-remove");
+let aiKeyThen = null;      // the task to run again once a key is saved
+let aiKeySaving = false;
+let aiKeyRemoving = false;
+let aiKeyRowError = "";
+
+// Where the launcher keeps it on this system, for the box's small print.
+browser.runtime.getPlatformInfo().then(({ os }) => {
+  const where = os === "mac" ? AI_KEY_STORES.keychain : os === "linux" ? "your system keyring" : "";
+  if (where) {
+    aiKeyWhere.textContent = `The helper checks it with Anthropic and keeps it in ${where}. ` +
+      "Packrat itself doesn't store it, and it's only ever sent to Anthropic.";
+  }
+}).catch(() => {});
+
+// `problem`: the task's error, when a task asked; `then`: run once a key is saved.
+function openAiKeyDialog({ problem = null, then = null } = {}) {
+  aiKeyThen = then;
+  aiKeyReason.textContent = problem && problem.code === "bad_api_key" ? problem.message : "";
+  aiKeyReason.hidden = !aiKeyReason.textContent;
+  setAiKeyStatus("");
+  aiKeyInput.value = "";
+  renderAiKeyDialog();
+  if (!aiKeyDialog.open) aiKeyDialog.showModal();
+  aiKeyInput.focus();
+}
+
+function setAiKeyStatus(text, isError = false) {
+  aiKeyStatus.textContent = text;
+  aiKeyStatus.classList.toggle("ai-status-error", isError);
+}
+
+function renderAiKeyDialog() {
+  aiKeySave.textContent = aiKeySaving ? "Checking…" : "Save key";
+  setButtonBusy(aiKeySave, aiKeySaving);
+  aiKeyInput.readOnly = aiKeySaving;
+}
+
+// Runs in the Save click (or Enter): Firefox only lets an add-on ask for a permission during a
+// user action, so the request comes before any await.
+function saveAiKey() {
+  if (aiKeySaving) return;
+  const key = aiKeyInput.value.trim();
+  if (!AI_KEY_FORMAT.test(key)) {
+    setAiKeyStatus(key ? "That doesn't look like an Anthropic API key. They start with sk-ant-." : "Paste your key first.", true);
+    aiKeyInput.focus();
+    return;
+  }
+  const permission = browser.permissions.request({ permissions: ["nativeMessaging"] }); // no prompt once granted
+  aiKeySaving = true;
+  setAiKeyStatus("Checking the key with Anthropic…");
+  renderAiKeyDialog();
+  (async () => {
+    try {
+      if (!(await permission)) throw new Error("Packrat needs that permission to hand the key to the helper's launcher.");
+      if (typeof browser.runtime.sendNativeMessage !== "function") throw new Error("Reload Packrat, then try again.");
+      const reply = await browser.runtime.sendNativeMessage(HELPER_HOST, { type: "set-key", key });
+      if (!reply || !reply.ok) throw new Error((reply && reply.error) || "The launcher couldn't save the key.");
+      const then = aiKeyThen;
+      aiKeyRowError = "";
+      aiKeyDialog.close(); // clears the field
+      await reloadHelperKey();
+      showToast(reply.envOverrides
+        ? "Key saved, but the helper uses ANTHROPIC_API_KEY from server/.env while that's set."
+        : `API key ${reply.hint || ""} saved in ${AI_KEY_STORES[reply.store] || "your keychain"}.`);
+      if (then && helperInfo) then();
+    } catch (e) {
+      const message = launcherErrorText(e);
+      setAiKeyStatus(/launcher isn't installed/.test(message)
+        ? `${message}. Or put the key in server/.env as ANTHROPIC_API_KEY and restart the helper.`
+        : message, true);
+      if (aiKeyDialog.open) aiKeyInput.focus();
+    } finally {
+      aiKeySaving = false;
+      renderAiKeyDialog();
+    }
+  })();
+}
+
+// The launcher saved or removed the key: a running helper re-reads it, and the model list
+// (which depends on the key) is fetched again.
+async function reloadHelperKey() {
+  aiInfo = null;
+  if (helperHasTask("reload-key")) {
+    await trackedFetch("helper", HELPER_URL + "/v1/tasks/reload-key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      credentials: "omit",
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => {}); // gone: the health check below notices
+  }
+  await detectLocalHelper({ force: true }); // health reports the key, and re-renders
+}
+
+async function removeAiKey(permission) {
+  if (aiKeyRemoving) return;
+  aiKeyRemoving = true;
+  aiKeyRowError = "";
+  renderAiWidget();
+  try {
+    if (!(await permission)) throw new Error("Packrat needs that permission to ask the helper's launcher to remove the key.");
+    if (typeof browser.runtime.sendNativeMessage !== "function") throw new Error("Reload Packrat, then try again.");
+    const reply = await browser.runtime.sendNativeMessage(HELPER_HOST, { type: "remove-key" });
+    if (!reply || !reply.ok) throw new Error((reply && reply.error) || "The launcher couldn't remove the key.");
+    await reloadHelperKey();
+    showToast("API key removed from this computer.");
+  } catch (e) {
+    aiKeyRowError = launcherErrorText(e);
+  } finally {
+    aiKeyRemoving = false;
+    renderAiWidget();
+  }
+}
+
+// Insights › AI: where the key comes from, with Add / Change / Remove.
+function renderAiKeyRow() {
+  const key = helperKey();
+  aiKeyRow.hidden = !key;
+  if (!key) return;
+  const fromEnv = key.source === "env";
+  aiKeyState.classList.toggle("ai-status-error", Boolean(aiKeyRowError));
+  aiKeyState.textContent = aiKeyRowError || (fromEnv
+    ? `API key ${key.hint} from server/.env. Edit ANTHROPIC_API_KEY there to change it.`
+    : key.source
+      ? `API key ${key.hint}, kept in ${AI_KEY_STORES[key.source] || "your keychain"}.`
+      : "No API key yet. Packrat asks for one the first time you use an AI feature.");
+  aiKeyAddBtn.hidden = fromEnv || !LAUNCHER_DECLARED;
+  aiKeyAddBtn.textContent = key.source ? "Change key" : "Add key";
+  aiKeyRemoveBtn.hidden = fromEnv || !key.source || !LAUNCHER_DECLARED;
+  setButtonBusy(aiKeyRemoveBtn, aiKeyRemoving);
+}
+
+aiKeyForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  saveAiKey();
+});
+aiKeyCancel.addEventListener("click", () => aiKeyDialog.close());
+aiKeyDialog.addEventListener("close", () => {
+  aiKeyInput.value = "";
+  aiKeyThen = null;
+});
+// Esc closes the box (the browser does that); nothing behind it, like the bookmark card, should react too.
+aiKeyDialog.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") e.stopPropagation();
+});
+aiKeyAddBtn.addEventListener("click", () => openAiKeyDialog());
+aiKeyRemoveBtn.addEventListener("click", () => {
+  if (isButtonBusy(aiKeyRemoveBtn)) return;
+  confirmClick(aiKeyRemoveBtn, "Click again to remove", () => {
+    removeAiKey(browser.permissions.request({ permissions: ["nativeMessaging"] })); // still in the click (Firefox)
   });
 });
 
@@ -5427,7 +5647,7 @@ function renderCardAi() {
   if (result) renderCardAiResult(result);
 
   if (offerStart) {
-    bmCardAiBtn.disabled = helperStarting;
+    setButtonBusy(bmCardAiBtn, helperStarting);
     bmCardAiBtn.textContent = helperStarting ? "Starting…" : "Start helper";
     showStartStatus(bmCardAiStatus);
     if (bmCardAiBtn.hidden) { // not a web page: nothing to analyze
@@ -5436,7 +5656,7 @@ function renderCardAi() {
     }
     return;
   }
-  bmCardAiBtn.disabled = busy;
+  setButtonBusy(bmCardAiBtn, busy);
   bmCardAiBtn.textContent = busy ? "Thinking…" : result ? "Analyze again" : "Analyze with AI";
 
   bmCardAiStatus.classList.toggle("ai-status-error", Boolean(error));
@@ -5465,6 +5685,7 @@ async function analyzeSite(bookmark) {
   siteAnalyzeBusy.add(url);
   siteAnalyzeErrors.delete(url);
   renderCardAi();
+  let keyProblem = null;
   try {
     const res = await trackedFetch("helper", HELPER_URL + "/v1/tasks/analyze-site", {
       method: "POST",
@@ -5482,7 +5703,7 @@ async function analyzeSite(bookmark) {
       signal: AbortSignal.timeout(180000),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
+    if (!res.ok) throw helperTaskError(res, data);
     recordAiUsage("analyze-site", data);
     const str = (v) => (typeof v === "string" ? v : "");
     const result = {
@@ -5502,7 +5723,10 @@ async function analyzeSite(bookmark) {
     if (Array.isArray(data.tags)) applySuggestedTags(url, data.tags.filter((t) => typeof t === "string"));
   } catch (e) {
     const message = String(e && e.message ? e.message : e);
-    if (NETWORK_ERROR.test(message)) {
+    if (needsApiKey(e)) {
+      keyProblem = e;
+      siteAnalyzeErrors.set(url, e.code === "bad_api_key" ? message : "Add your Anthropic API key to use this.");
+    } else if (NETWORK_ERROR.test(message)) {
       siteAnalyzeErrors.set(url, "Couldn't reach the helper. Is it still running?");
       helperInfo = null;
     } else if (e && e.name === "TimeoutError") {
@@ -5514,6 +5738,7 @@ async function analyzeSite(bookmark) {
     siteAnalyzeBusy.delete(url);
     if (cardBookmark && cardBookmark.url === url) renderCardAi();
   }
+  if (keyProblem) openAiKeyDialog({ problem: keyProblem, then: () => analyzeSite(bookmark) });
 }
 
 bmCardClose.addEventListener("click", closeBookmarkCard);
@@ -5523,7 +5748,7 @@ bmCardOpen.addEventListener("click", () => {
   browser.tabs.create({ url: cardBookmark.url }).catch((e) => console.warn("Packrat: couldn't open", e));
 });
 bmCardAiBtn.addEventListener("click", () => {
-  if (!cardBookmark) return;
+  if (!cardBookmark || isButtonBusy(bmCardAiBtn)) return;
   if (helperInfo) analyzeSite(cardBookmark);
   else startHelper();
 });

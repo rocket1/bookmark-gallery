@@ -116,7 +116,7 @@ if (!existsSync(join(SERVER_DIR, "node_modules"))) {
   console.log("The helper's packages aren't installed yet. Run: npm run helper:install");
 }
 if (!existsSync(join(SERVER_DIR, ".env"))) {
-  console.log("There's no server/.env yet. Copy server/.env.example and add your ANTHROPIC_API_KEY.");
+  console.log("Packrat asks for your Anthropic API key the first time you use an AI feature.");
 }
 console.log(
   "\nNext: reload Packrat (about:debugging or chrome://extensions), open Insights and press Start helper." +

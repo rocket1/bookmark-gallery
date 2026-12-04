@@ -289,6 +289,11 @@
           <h2>AI</h2>
           <p id="ai-usage-status" class="chart-sub"></p>
         </div>
+        <div id="ai-key-row" class="ai-key-row" hidden>
+          <p id="ai-key-state" class="chart-sub"></p>
+          <button id="ai-key-add" class="btn btn-secondary btn-small">Add key</button>
+          <button id="ai-key-remove" class="btn btn-ghost btn-small" title="Remove the saved key from this computer" hidden>Remove key</button>
+        </div>
         <div class="ai-settings">
           <label class="ai-setting">Model
             <select id="ai-model-select"></select>
@@ -556,6 +561,28 @@
     <button id="toast-close-btn" class="toast-close" title="Dismiss">×</button>
   </div>
   </div>
+
+  <!-- Asked for the first time an AI feature needs a key (openAiKeyDialog). -->
+  <dialog id="ai-key-dialog" class="ai-key-dialog" aria-labelledby="ai-key-title">
+    <form id="ai-key-form" class="ai-key-form" novalidate>
+      <h2 id="ai-key-title">Add your Anthropic API key</h2>
+      <p id="ai-key-reason" class="ai-key-reason" hidden></p>
+      <p>Packrat's AI features run on your own Anthropic account, which is billed for what they use (pay as you go). A claude.ai subscription doesn't include this.</p>
+      <ol class="ai-key-steps">
+        <li><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Open the Claude Console</a> and sign in. Add billing there if you haven't yet.</li>
+        <li>Create a key and copy it.</li>
+        <li>Paste it here:</li>
+      </ol>
+      <input id="ai-key-input" class="ai-key-input" type="password" autocomplete="off" spellcheck="false"
+        placeholder="sk-ant-…" aria-label="Anthropic API key" data-1p-ignore data-lpignore="true" data-bwignore>
+      <p id="ai-key-status" class="chart-sub ai-key-status" role="status"></p>
+      <p id="ai-key-where" class="chart-sub">The helper checks it with Anthropic and keeps it on this computer. Packrat itself doesn't store it, and it's only ever sent to Anthropic.</p>
+      <div class="ai-key-actions">
+        <button type="button" id="ai-key-cancel" class="btn btn-ghost">Cancel</button>
+        <button type="submit" id="ai-key-save" class="btn btn-secondary">Save key</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="bookmarks.js"></script>
   <script src="sync.js"></script>

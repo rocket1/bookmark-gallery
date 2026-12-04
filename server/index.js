@@ -15,6 +15,7 @@ import { claude } from "./middleware/claude.js";
 import { describeCollection } from "./tasks/describe-collection.js";
 import { analyzeSite } from "./tasks/analyze-site.js";
 import { aiInfo } from "./tasks/ai-info.js";
+import { reloadKey } from "./tasks/reload-key.js";
 import { shutdown } from "./tasks/shutdown.js";
 
 // Must match HELPER_URL in pages/bookmarks.js.
@@ -30,7 +31,11 @@ function quit(reason) {
   process.exit(0);
 }
 
-const app = createApp({ version })
+const ai = claude({ model: process.env.BG_MODEL || "claude-opus-5-5", effort: process.env.BG_EFFORT || "low" });
+await ai.reloadKey();
+
+// Health also says whether there's an API key (and where from), so Packrat can offer to add one.
+const app = createApp({ version, healthInfo: () => ({ ai: { key: ai.keyStatus() } }) })
   .use(logger())
   .use(localOnly({ port: PORT, allowedOrigins }))
   .use(idleShutdown({
@@ -38,16 +43,19 @@ const app = createApp({ version })
     onIdle: () => quit(`No requests for ${IDLE_MINUTES} minutes, so the helper is quitting.`),
   }))
   .use(jsonBody())
-  .use(claude({ model: process.env.BG_MODEL || "claude-opus-5-5", effort: process.env.BG_EFFORT || "low" }))
+  .use(ai)
   .task("describe-collection", describeCollection)
   .task("analyze-site", analyzeSite)
   .task("ai-info", aiInfo)
+  .task("reload-key", reloadKey)
   .task("shutdown", shutdown({ onStop: () => quit("Stopped from Packrat.") }));
 
 await app.listen(PORT, HOST);
 console.log(`Packrat helper listening on http://${HOST}:${PORT}`);
 console.log(`Tasks: ${[...app.tasks.keys()].join(", ")}`);
 if (IDLE_MINUTES) console.log(`Quits after ${IDLE_MINUTES} minutes without requests (BG_IDLE_MINUTES).`);
-if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-  console.log("Note: ANTHROPIC_API_KEY isn't set. AI tasks will fail unless an `ant auth login` profile exists.");
-}
+const { source, hint } = ai.keyStatus();
+const KEY_SOURCES = { env: "server/.env", keychain: "the Keychain", keyring: "the system keyring", file: "~/.config/packrat-helper/api-key" };
+console.log(source
+  ? `API key ${hint} from ${KEY_SOURCES[source]}.`
+  : "No API key yet: Packrat asks for one the first time you use an AI feature (or set ANTHROPIC_API_KEY in server/.env).");

@@ -25,6 +25,7 @@
   --tooltip-bg: #0e0f13;
   --shadow: rgba(0, 0, 0, 0.45);
   --shadow-lg: rgba(0, 0, 0, 0.55);
+  --scrim: rgba(8, 9, 12, 0.72); /* behind dialogs, in every theme */
   /* Data-viz colors (read by bookmarks.js): validated against --surface. */
   --chart-count: #3987e5;
   --chart-dead: #d95926;
@@ -807,7 +808,8 @@ body {
   padding: 9px 10px;
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled="true"] { /* aria-disabled: busy, but keeps keyboard focus (see setButtonBusy) */
   opacity: 0.45;
   cursor: default;
   background: transparent;
@@ -1071,7 +1073,7 @@ body {
   display: grid;
   place-items: center;
   padding: 28px 16px;
-  background: rgba(8, 9, 12, 0.72);
+  background: var(--scrim);
   backdrop-filter: blur(3px);
 }
 
@@ -2182,6 +2184,91 @@ body {
 .ai-setting select:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+.ai-key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.ai-key-row p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+/* ---------- API key box (openAiKeyDialog) ---------- */
+
+.ai-key-dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 70px var(--shadow-lg);
+}
+
+.ai-key-dialog::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(3px);
+}
+
+.ai-key-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 22px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.ai-key-form h2 {
+  margin: 0 0 2px;
+  font-size: 17px;
+}
+
+.ai-key-form p {
+  margin: 0;
+}
+
+.ai-key-reason {
+  color: var(--error);
+}
+
+.ai-key-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.ai-key-steps a {
+  color: var(--accent);
+}
+
+.ai-key-input {
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+
+.ai-key-status:empty {
+  display: none;
+}
+
+.ai-key-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
 }
 
 .ai-settings-note {

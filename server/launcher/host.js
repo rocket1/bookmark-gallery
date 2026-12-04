@@ -9,6 +9,10 @@
 //   { type: "start" } → { ok: true, status: "started" | "running", version }
 //                     | { ok: false, error }   (error is shown to the user)
 //   { type: "ping" }  → { ok: true, running, version }
+//   { type: "set-key", key } → { ok: true, store, hint, envOverrides } | { ok: false, error }
+//       Checks the Anthropic API key with Anthropic (listing models: no tokens), then saves it in
+//       the system keychain (../lib/api-key.js), where the helper reads it. Never sent back.
+//   { type: "remove-key" } → { ok: true, removed }
 //
 // stdout is the message channel: never console.log here. stderr goes to the
 // browser's console (Firefox: Browser Console; Chrome: its own stderr).
@@ -18,6 +22,7 @@ import http from "node:http";
 import { endianness } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { deleteStoredKey, KEY_FORMAT, keyHint, storeKey } from "../lib/api-key.js";
 
 const SERVER_DIR = fileURLToPath(new URL("..", import.meta.url));
 try {
@@ -69,6 +74,8 @@ async function handle(text) {
   }
   try {
     if (message.type === "start") return send(await start());
+    if (message.type === "set-key") return send(await setKey(message.key));
+    if (message.type === "remove-key") return send({ ok: true, removed: await deleteStoredKey() });
     if (message.type === "ping") {
       const info = await health();
       return send({ ok: true, running: Boolean(info), version: info?.version ?? null });
@@ -78,6 +85,36 @@ async function handle(text) {
     console.error(err);
     return send({ ok: false, error: `The launcher failed: ${err.message}` });
   }
+}
+
+// ---- The API key -------------------------------------------------------------
+
+async function setKey(value) {
+  const key = typeof value === "string" ? value.trim() : "";
+  if (!KEY_FORMAT.test(key)) {
+    return { ok: false, error: "That doesn't look like an Anthropic API key. They start with sk-ant-." };
+  }
+  let Anthropic;
+  try {
+    ({ default: Anthropic } = await import("@anthropic-ai/sdk"));
+  } catch {
+    return { ok: false, error: "The helper's packages aren't installed. In the Packrat folder, run: npm run helper:install" };
+  }
+  try {
+    // Lists one model: proves the key works without spending tokens.
+    await new Anthropic({ apiKey: key, maxRetries: 1, timeout: 15000 }).models.list({ limit: 1 });
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+      return { ok: false, error: "Anthropic didn't accept that key. Check that you copied all of it and that it hasn't been deleted." };
+    }
+    if (err instanceof Anthropic.APIConnectionError) {
+      return { ok: false, error: "Couldn't reach Anthropic to check the key. Check your internet connection and try again." };
+    }
+    return { ok: false, error: `Anthropic couldn't check the key (${err.status ?? err.name}). Try again in a minute.` };
+  }
+  const store = await storeKey(key);
+  // server/.env's key wins in the helper, so say so rather than seem to ignore the new one.
+  return { ok: true, store, hint: keyHint(key), envOverrides: Boolean(process.env.ANTHROPIC_API_KEY) };
 }
 
 // ---- Starting the helper ----------------------------------------------------

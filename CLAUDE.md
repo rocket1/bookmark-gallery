@@ -238,6 +238,17 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   model's effort levels; a model with none gets "Not adjustable"). `aiHeaders()` sends the picks as
   `X-Packrat-Model` / `X-Packrat-Effort` with every AI task; the server validates them and drops an effort the
   model doesn't take. `recordAiUsage()` adds each answer's `usage` to `aiStats` (total, by model, by task, last).
+- **API key** (`openAiKeyDialog`, `#ai-key-dialog`, a native `<dialog>`): asked for on first use, not at install. An AI
+  task answering `{ error: { code: "no_api_key" | "bad_api_key" } }` (`helperTaskError`, `needsApiKey`) opens the box,
+  and the task runs again once a key is saved. Save sends `{ type: "set-key", key }` to the launcher over native
+  messaging (permission requested first thing in the submit, for Firefox), never to the helper over HTTP; the
+  launcher checks it with Anthropic (models list, no tokens) and saves it via `server/lib/api-key.js` (macOS
+  Keychain through `security -i`, key on stdin, never argv; Linux `secret-tool`, else a 0600 file). Then the
+  `reload-key` task makes the running helper re-read it. Packrat never stores the key: the field is cleared on
+  send/close, and health reports only `ai.key = { source, hint }` (last four characters), shown in Insights › AI's
+  key row (`renderAiKeyRow`: Add / Change / Remove). `server/.env`'s `ANTHROPIC_API_KEY` wins over a saved key
+  (source `env`: no buttons). Busy AI buttons use `setButtonBusy` (`aria-disabled`), not `disabled`, which
+  dropped focus to the page so Esc stopped closing the card.
 - **Network use** (Insights, `renderNetwork`, `netStats`): every request is counted on this device. Packrat's
   own fetches go through `trackRequest(kind, url)` → `done(outcome, bytes)` (page checks in
   `fetchOpenGraphData` read the body as an `arrayBuffer` to measure it; image probes count streamed bytes) or
