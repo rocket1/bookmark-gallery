@@ -25,7 +25,7 @@
   border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale));
 }
 
 .recipes-select {
@@ -34,7 +34,7 @@
   border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale));
 }
 
 .recipes-count {
@@ -80,10 +80,8 @@
   outline: none;
 }
 
-/* Loading states pulse on their own — the image area, the "Reading recipe…" chip —
-   never the whole card. */
-.recipe-card-media.is-loading,
-.recipe-chip-pending {
+/* Loading states pulse on their own — the image area — never the whole card. */
+.recipe-card-media.is-loading {
   animation: shimmer 1.3s ease-in-out var(--shimmer-delay, 0s) infinite;
 }
 
@@ -129,7 +127,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: 54px;
+  font-size: calc(54px * var(--font-scale));
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
 }
 
@@ -146,7 +144,7 @@
   background: rgba(14, 15, 19, 0.78);
   backdrop-filter: blur(6px);
   color: #fff;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
   font-weight: 600;
 }
 
@@ -160,7 +158,7 @@
 }
 
 .recipe-card-site {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -172,7 +170,7 @@
 
 .recipe-card-title {
   margin: 0;
-  font-size: 16px;
+  font-size: calc(16px * var(--font-scale));
   line-height: 1.3;
   font-weight: 650;
   display: -webkit-box;
@@ -184,7 +182,7 @@
 
 .recipe-card-desc {
   margin: 0;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale));
   line-height: 1.45;
   color: var(--text-muted);
   display: -webkit-box;
@@ -199,21 +197,21 @@
   align-items: center;
   min-width: 0;
   margin-top: auto;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--font-scale));
 }
 
+/* Blue: the data-viz blue (--chart-count), checked against --surface in every theme. */
 .recipe-card-url {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--text-muted);
+  color: var(--chart-count);
   text-decoration: none;
 }
 
 .recipe-card-url:hover,
 .recipe-card-url:focus-visible {
-  color: var(--recipe-accent);
   text-decoration: underline;
 }
 
@@ -224,45 +222,8 @@
   margin: -4px 0 -4px 2px;
 }
 
-.recipe-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.recipe-chip {
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  font-size: 11.5px;
-  color: var(--text);
-  white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.recipe-tag {
-  background: var(--recipe-accent-soft);
-  border-color: transparent;
-  color: var(--recipe-accent);
-}
-
-.recipe-chip-muted {
-  color: var(--text-muted);
-}
-
-/* Plain text, not a pill — it may wrap on narrow cards. */
-.recipe-card-note {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-muted);
-}
-
 .is-basic .recipe-card-title {
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
 }
 
 /* Stars: grey row with a gold row clipped to the rating on top. */
@@ -270,14 +231,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
   color: var(--text-muted);
 }
 
 .recipe-stars {
   position: relative;
   display: inline-block;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   letter-spacing: 1px;
   line-height: 1;
   color: var(--border);
@@ -338,7 +299,7 @@
   border: none;
   background: rgba(14, 15, 19, 0.75);
   color: #fff;
-  font-size: 22px;
+  font-size: calc(22px * var(--font-scale));
   line-height: 1;
   cursor: pointer;
 }
@@ -355,7 +316,7 @@
 }
 
 .recipe-sheet-hero .recipe-emoji {
-  font-size: 96px;
+  font-size: calc(96px * var(--font-scale));
   padding-bottom: 60px;
 }
 
@@ -372,7 +333,7 @@
 
 .recipe-sheet-title {
   margin: 0;
-  font-size: 30px;
+  font-size: calc(30px * var(--font-scale));
   line-height: 1.15;
   letter-spacing: -0.01em;
   color: #fff;
@@ -402,12 +363,12 @@
 }
 
 .recipe-stat-value {
-  font-size: 16px;
+  font-size: calc(16px * var(--font-scale));
   font-weight: 650;
 }
 
 .recipe-stat-label {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -416,7 +377,7 @@
 .recipe-sheet-desc {
   margin: 0;
   padding: 18px 28px 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   line-height: 1.6;
   color: var(--text-muted);
 }
@@ -438,7 +399,7 @@
 
 .recipe-section-head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale));
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--recipe-accent);
@@ -459,7 +420,7 @@
   gap: 10px;
   align-items: flex-start;
   padding: 8px 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   line-height: 1.45;
   cursor: pointer;
 }
@@ -476,7 +437,7 @@
 
 .recipe-method-section {
   margin: 16px 0 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
 }
 
 .recipe-steps {
@@ -490,7 +451,7 @@
   counter-increment: step;
   position: relative;
   padding: 2px 0 16px 44px;
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--font-scale));
   line-height: 1.6;
   cursor: pointer;
 }
@@ -508,7 +469,7 @@
   background: var(--recipe-accent-soft);
   color: var(--recipe-accent);
   font-weight: 700;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale));
 }
 
 .recipe-steps li.done {
@@ -524,7 +485,7 @@
 
 .recipe-none {
   color: var(--text-muted);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale));
 }
 
 .recipe-sheet-footer {
@@ -542,7 +503,7 @@
 }
 
 .recipe-folder {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale));
   color: var(--text-muted);
 }
 
@@ -567,7 +528,7 @@
   }
 
   .recipe-sheet-title {
-    font-size: 24px;
+    font-size: calc(24px * var(--font-scale));
   }
 
   .recipe-sheet-hero {

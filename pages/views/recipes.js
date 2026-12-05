@@ -585,21 +585,8 @@
     const body = el("div", "recipe-card-body");
     body.appendChild(el("div", "recipe-card-site", entry.site));
     body.appendChild(el("h3", "recipe-card-title", entry.title));
-    if (recipe && recipe.rating) body.appendChild(stars(recipe.rating));
+    // Just site, title, description and address: the details (rating, servings, tags) are in the sheet.
     if (entry.description) body.appendChild(el("p", "recipe-card-desc", entry.description));
-
-    const meta = el("div", "recipe-card-meta");
-    if (recipe) {
-      if (recipe.servings) meta.appendChild(el("span", "recipe-chip", `🍽 ${recipe.servings}`));
-      if (recipe.ingredients.length) meta.appendChild(el("span", "recipe-chip", `🧺 ${recipe.ingredients.length} ingredients`));
-      if (recipe.calories) meta.appendChild(el("span", "recipe-chip", `🔥 ${formatCalories(recipe.calories)} kcal`));
-      [...recipe.cuisine, ...recipe.course].slice(0, 3).forEach((t) => meta.appendChild(el("span", "recipe-chip recipe-tag", t)));
-    } else if (entry.pending) {
-      meta.appendChild(el("span", "recipe-chip recipe-chip-muted recipe-chip-pending", "Reading recipe…"));
-    } else {
-      meta.appendChild(el("span", "recipe-card-note", "No recipe details"));
-    }
-    if (meta.childElementCount) body.appendChild(meta);
 
     // The shortened address opens the original page; the card itself opens the sheet or details.
     const address = el("div", "recipe-card-address");

@@ -90,8 +90,9 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `BOT_CHECK_TITLE` (Cloudflare "Just a moment…", "Access denied", …) is recorded as an
   error, never as the bookmark's preview; `loadStorage()` purges such titles cached by older
   versions. Don't spoof user agents or solve challenges — use a site's official endpoint.
-- **Virtual list**: mixed row heights — bookmarks `ROW_HEIGHT = 104`, domain/folder headers
-  `HEADER_HEIGHT = 52` (must match `--row-height` / `--header-height` in the CSS).
+- **Virtual list**: mixed row heights — bookmarks `ROW_HEIGHT`, domain/folder headers `HEADER_HEIGHT`, both set
+  per text size by `applyFontSize()` from `FONT_SIZES` (must match `--row-height` / `--header-height` in each
+  `:root[data-font-size]` CSS block).
   `renderScrollArea()` builds `rowOffsets` (prefix sums); `getRenderRange()` binary-searches it.
   `renderVisibleRows()` keeps bookmark rows in place (`renderedRows`, by id) and only rebuilds
   one whose record object changed — never clear and re-append all rows: removing/re-inserting
@@ -294,7 +295,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   tall windows). Card images start via `imageObserver` ~1200px ahead (not `loading="lazy"`,
   which pops in late in Firefox) and appear after `img.decode()`. The detail sheet is an
   in-panel overlay (Esc / backdrop closes). A card with recipe data opens that sheet; one without opens the
-  bookmark's details card (`ctx.openDetails`). Only the card's foot (`ctx.addressLink` + `ctx.copyButton`) opens
+  bookmark's details card (`ctx.openDetails`). Cards show only site, title, description and their foot (rating,
+  servings and tags are in the sheet). Only the foot (`ctx.addressLink` in blue + `ctx.copyButton`) opens
   the original page; the grid's click handler ignores clicks on `a, button`.
 - **Local helper** (`server/`, optional): `detectLocalHelper()` probes `HELPER_URL/v1/health` when
   Insights opens (throttled by `HELPER_PROBE_MS`); features are gated on its `tasks` list
@@ -332,16 +334,15 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   "authentication".
 - **Bookmark card** (`#bm-card-overlay`, `openBookmarkCard`): clicking a list row (or Enter/Space on it: rows are
   `tabIndex = 0`, and focus returns to the row on close) opens a details dialog (image, description, folder, dates,
-  status, tags, AI analysis). Only the row's address opens the site: `.row-meta` = site name · `addressLink()` (shortened
+  status, tags, AI analysis). Only the row's address opens the site: `.row-meta` = site name (also an `addressLink`, skipped by Tab) · `addressLink()` (shortened
   by `shortAddress`, full address as its title) · `copyAddressButton()` (shown on row hover/focus). Both stop their
   clicks from reaching the row. The row's `.row-actions` (re-fetch / remove, made by `rowActionButton()` from the
   `ROW_ICONS` outlines) show on row hover or keyboard focus — `:focus-visible` / `:has(:focus-visible)`, not
   `:focus-within`, since closing the card refocuses the row and they'd stick after a mouse click — always on touch
-  screens, keeping their space while hidden so titles don't re-wrap. Re-fetch icons are always blue (`--refresh`, the
-  data-viz blue) and remove icons always red (`--error`), everywhere. A fetch completing
+  screens, keeping their space while hidden so titles don't re-wrap. Re-fetch icons are always green (`--refresh`, each
+  theme's `--success`) and remove icons always red (`--error`), everywhere. A fetch completing
   for the shown bookmark re-renders the card. Its re-fetch and remove icons (`#bm-card-tools`, made with
-  `rowActionButton`, left of × in the pinned `.bm-card-top`; remove is red) work like the row's; re-fetch spins
-  (`.is-busy`) while queued or loading. No "Open site" button: the Address fact is the same `addressLink` + `copyAddressButton` (a tick for 1.5 s). The title is clamped to 10 lines in CSS and gets a full-text tooltip only when it's cut off. "Analyze with AI" sits
+  `rowActionButton`, left of × in the pinned `.bm-card-top`, round on the same scrim so they read over the image) work like the row's; re-fetch spins (`.is-busy`) while queued or loading. No "Open site" button: the Address fact is the same `addressLink` + `copyAddressButton` (a tick for 1.5 s). The title is clamped to 10 lines in CSS and gets a full-text tooltip only when it's cut off. "Analyze with AI" sits
   beside the "AI analysis" heading, so that section shows whenever the button or a result does.
 - **Tags** (Packrat's own; extensions can't read or set Firefox tags; they replaced categories): `tagsOf(b)` =
   automatic tags (`autoTagsOf`: the page type via `TYPE_TAGS`, "Other" → none, plus `kindTagsOf`) then added
@@ -368,7 +369,10 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
 - **Themes** (header `#theme-select`, `THEMES` in bookmarks.js): sets `<html data-theme>`; each
   palette is a `:root[data-theme="…"]` block of tokens in bookmarks.css (`:root` itself is
   "midnight"; light themes share one block of light chart/shadow tokens; "system" follows
-  `prefers-color-scheme`). Never hardcode a color in CSS — use or add a token. Charts use
+  `prefers-color-scheme`). **Text size** (`#font-size-select` under Theme; Small / Medium / Large (default) /
+  Extra large; `prefs.fontSize`, mirrored to `localStorage` for `theme.js`): `<html data-font-size>` sets
+  `--font-scale`, and every CSS `font-size` is written `calc(Npx * var(--font-scale))` — **new ones must be too**,
+  in the view plugins' CSS as well. Medium is the original size. Never hardcode a color in CSS — use or add a token. Charts use
   `var(--chart-count)` / `var(--chart-dead)` / `var(--heat-N)` so a switch recolors them live.
   Saved in `prefs.theme`, mirrored to `localStorage` for `pages/theme.js`, which applies it in
   `<head>` before first paint. Keep text ≥ 4.5:1 on `--surface` when adding a theme.

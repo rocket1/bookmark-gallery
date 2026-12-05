@@ -9,8 +9,8 @@ const SUPPORTS_SEPARATORS = typeof browser.runtime.getBrowserInfo === "function"
    Constants
    ============================================================ */
 
-const ROW_HEIGHT = 104;      // bookmark rows; must match --row-height in CSS
-const HEADER_HEIGHT = 52;    // domain/folder header rows; must match --header-height in CSS
+let ROW_HEIGHT = 116;        // bookmark rows; set by applyFontSize() from FONT_SIZES (= --row-height in CSS)
+let HEADER_HEIGHT = 58;      // domain/folder header rows; likewise (= --header-height)
 const FOLDER_INDENT_PX = 22; // per nesting level in the Folders view
 const BUFFER_ROWS = 6;       // extra rows rendered above/below viewport
 const MAX_CONCURRENT_FETCHES = 4;
@@ -411,6 +411,7 @@ async function loadStorage() {
     insightsLayout = { order: prefs.insightsLayout.order, hidden: prefs.insightsLayout.hidden };
   }
   applyTheme(prefs.theme || "midnight");
+  applyFontSize(prefs.fontSize || "large");
   if (staleKeys.length) browser.storage.local.remove(staleKeys).catch(() => {});
   trash = Array.isArray(stored[TRASH_KEY]) ? stored[TRASH_KEY] : [];
   folderRemap = stored[FOLDER_REMAP_KEY] || {};
@@ -479,7 +480,7 @@ function clearAllCache() {
 
 function savePrefs() {
   browser.storage.local
-    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, tagMatch, aiModel, aiEffort, insightsLayout, theme } })
+    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, tagMatch, aiModel, aiEffort, insightsLayout, theme, fontSize } })
     .catch((e) => console.warn("Packrat: could not save preferences", e));
 }
 
@@ -1683,10 +1684,14 @@ function buildRowElement(bookmark, index) {
   const metaEl = document.createElement("p");
   metaEl.className = "row-meta";
   const linkable = isHttp || /^file:/i.test(bookmark.url);
-  if (record && record.status === "ok" && record.ogSiteName && hostname) {
-    metaEl.append(chartEl("span", "row-site", `${record.ogSiteName} · `));
-  }
   if (linkable) {
+    if (record && record.status === "ok" && record.ogSiteName && hostname) {
+      // The site name opens the page too; one tab stop per row is enough, so it's skipped by Tab.
+      const site = addressLink(bookmark, "row-site");
+      site.textContent = record.ogSiteName;
+      site.tabIndex = -1;
+      metaEl.append(site, chartEl("span", "row-meta-sep", " · "));
+    }
     metaEl.append(addressLink(bookmark, "row-url"), copyAddressButton(bookmark.url));
   } else {
     metaEl.textContent = nonWebLabel(bookmark.url);
@@ -4818,6 +4823,46 @@ themeSelect.addEventListener("change", () => {
   savePrefs();
 });
 
+// Text size: <html data-font-size>, which sets --font-scale (every CSS font-size is multiplied by it)
+// and the list's row heights. row / header must match the CSS blocks for each size.
+const FONT_SIZES = {
+  small:  { name: "Small",       row: 94,  header: 47 },
+  medium: { name: "Medium",      row: 104, header: 52 },
+  large:  { name: "Large",       row: 116, header: 58 },
+  xlarge: { name: "Extra large", row: 130, header: 65 },
+};
+const FONT_SIZE_MIRROR_KEY = "bmgallery::fontSize"; // read by theme.js before first paint
+let fontSize = "large";
+
+const fontSizeSelect = document.getElementById("font-size-select");
+fontSizeSelect.replaceChildren(...Object.entries(FONT_SIZES).map(([id, { name }]) => new Option(name, id)));
+
+function applyFontSize(id) {
+  fontSize = FONT_SIZES[id] ? id : "large";
+  document.documentElement.dataset.fontSize = fontSize;
+  fontSizeSelect.value = fontSize;
+  try {
+    localStorage.setItem(FONT_SIZE_MIRROR_KEY, fontSize);
+  } catch (e) {
+    // Fine: the size still comes from prefs, just after a moment.
+  }
+  const { row, header } = FONT_SIZES[fontSize];
+  if (row === ROW_HEIGHT && header === HEADER_HEIGHT) return;
+  // Re-lay the list out at the new row heights, keeping the same row at the top.
+  const first = displayList.length ? rowAt(scrollContainer.scrollTop) : 0;
+  ROW_HEIGHT = row;
+  HEADER_HEIGHT = header;
+  if (!displayList.length) return;
+  renderScrollArea();
+  scrollContainer.scrollTop = rowOffsets[first];
+  renderVisibleRows();
+}
+
+fontSizeSelect.addEventListener("change", () => {
+  applyFontSize(fontSizeSelect.value);
+  savePrefs();
+});
+
 /* ============================================================
    Local helper server (optional — see server/README.md)
    ============================================================ */
@@ -5099,13 +5144,13 @@ function renderHelperCard() {
     return;
   }
   setButtonBusy(aiRunBtn, helperBusy || helperStopping);
-  setButtonLabel(aiRunBtn, helperBusy ? "Thinking…" : label);
+  setButtonLabel(aiRunBtn, helperBusy ? "Thinking…" : label, helperBusy); // busy: just the button, no status line
 
   aiStatus.classList.toggle("ai-status-error", Boolean(helperError));
   if (helperError) {
     aiStatus.textContent = helperError;
   } else if (helperBusy) {
-    aiStatus.textContent = "Asking your local helper…";
+    aiStatus.textContent = "";
   } else if (helperResult) {
     const when = new Date(helperResult.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     // Older results (from categories, or Firefox's own tags) have no tagCount.
@@ -5669,7 +5714,7 @@ const bmCardAiText = document.getElementById("bm-card-ai-text");
 const bmCardAiFacts = document.getElementById("bm-card-ai-facts");
 const bmCardAiPoints = document.getElementById("bm-card-ai-points");
 const bmCardTagList = document.getElementById("bm-card-tag-list");
-// Re-fetch and remove, like the icons on a list row.
+// Re-fetch and remove, like the icons on a list row: left of × at the top right.
 const bmCardRefreshBtn = rowActionButton("refresh", "Re-fetch this preview", () => {
   if (!cardBookmark) return;
   enqueueFetch(cardBookmark, true);
@@ -5764,8 +5809,12 @@ function renderBookmarkCard() {
     const dt = document.createElement("dt");
     dt.textContent = label;
     const dd = document.createElement("dd");
-    if (label === "Address") dd.append(addressLink(bookmark), copyAddressButton(bookmark.url));
-    else dd.textContent = value;
+    if (label === "Address") {
+      dd.className = "bm-card-address";
+      dd.append(addressLink(bookmark), copyAddressButton(bookmark.url));
+    } else {
+      dd.textContent = value;
+    }
     return [dt, dd];
   }));
 
@@ -5916,13 +5965,13 @@ function renderCardAi() {
     return;
   }
   setButtonBusy(bmCardAiBtn, busy);
-  setButtonLabel(bmCardAiBtn, busy ? "Thinking…" : result ? "Analyze again" : "Analyze with AI");
+  setButtonLabel(bmCardAiBtn, busy ? "Reading the site…" : result ? "Analyze again" : "Analyze with AI", busy); // busy: just the button
 
   bmCardAiStatus.classList.toggle("ai-status-error", Boolean(error));
   if (error) {
     bmCardAiStatus.textContent = error;
   } else if (busy) {
-    bmCardAiStatus.textContent = "Reading the site…";
+    bmCardAiStatus.textContent = "";
   } else if (result) {
     const when = new Date(result.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     const basis = result.source === "page" ? "from the page" : "from saved details only (couldn't read the page)";

@@ -45,6 +45,11 @@
             <span>Theme</span>
             <select id="theme-select" class="theme-select" title="Color theme"></select>
           </label>
+          <!-- Options are filled from FONT_SIZES in bookmarks.js. -->
+          <label class="menu-theme">
+            <span>Text size</span>
+            <select id="font-size-select" class="theme-select" title="Text size"></select>
+          </label>
         </div>
       </div>
     </nav>
@@ -515,7 +520,7 @@
   <!-- Bookmark details card (click a row in the Bookmarks list) -->
   <div id="bm-card-overlay" class="bm-card-overlay" hidden>
     <article class="bm-card" role="dialog" aria-modal="true" aria-labelledby="bm-card-title">
-      <!-- Re-fetch and remove (rowActionButton in bookmarks.js fills #bm-card-tools), then close. -->
+      <!-- Re-fetch and remove (rowActionButton in bookmarks.js fills #bm-card-tools), then close, pinned top right. -->
       <div class="bm-card-top">
         <span id="bm-card-tools" class="bm-card-tools"></span>
         <button id="bm-card-close" class="bm-card-close" aria-label="Close">×</button>
