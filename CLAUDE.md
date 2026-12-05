@@ -9,7 +9,8 @@ links, restorable trash).
 ## Layout
 
 - `manifest.json` — Firefox, MV2; permissions: `bookmarks`, `storage`, `identity`, `<all_urls>`; optional
-  `nativeMessaging` (both manifests; only for "Start helper", see "Local helper").
+  `nativeMessaging` (both manifests; only for "Start helper", see "Local helper") and `downloads` (both; only
+  for Images › "Save all images"; Chrome also lists optional `downloads.ui`).
 - `manifest.chrome.json` — Chrome, MV3 (`host_permissions`, service-worker background,
   `unlimitedStorage` — Chrome caps storage.local at 10 MB otherwise, PNG icons).
 - `scripts/build.mjs` — copies `background.js`, `pages/`, `icons/` + a browser's manifest into
@@ -119,10 +120,29 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   a day). Probes have their own queue (`PROBE_CONCURRENCY`, `PROBE_PER_HOST`) that only
   runs on the Images tab. Layout is JS masonry: fixed `.images-column`s, each card goes
   into the shortest one and never moves; `IMAGE_GAP_PX` / `IMAGE_CAPTION_PX` must match
-  the CSS. Frames pulse until the `<img>` loads; any failure removes the card — never
-  show a broken image or an error placeholder.
+  the CSS. Frames show a spinner until the `<img>` loads. Any failure (page fetch, probe, `<img>` load, a
+  placeholder swap) becomes a 4:3 broken-image card (`IMAGE_FAILED_SHAPE`, `showImageFailure`) showing a code from
+  `imageFailureCode()`: the HTTP status, or Timeout / Network error / Removed / Not an image / Can't load, with a
+  plain reason. `<img>` errors carry no status, so `diagnoseImage()` asks the host with a tracked header fetch.
+  Failures are cached with their `code` (older code-less ones are re-probed); the label counts them apart.
+  Cards are `role="button"` divs: a click (or Enter) opens the **slideshow** (`openLightbox`, a full-window overlay
+  built once by `buildLightbox`; ← / → step through `imageOrder`, the placement order, skipping broken cards and
+  wrapping around; neighbours preloaded; Esc / × / a click on the dark area closes and refocuses the card). A broken
+  card opens the details card instead. The caption is the image file's own address (`addressLink` on the image URL,
+  grey, blue only on hover), which opens the image itself.
+  **Save all images** (`#images-save-btn`, asks for the optional `downloads` permission first thing in the
+  click): extensions can only write inside the browser's download folder, so files go to
+  `Downloads/Packrat/Images` (`SAVE_FOLDER`). Each shown, unbroken, not-yet-saved image (`savedImages`,
+  `bmgallery::savedImages`, by image URL) is fetched here (`saveImageFile`, kind "download" in Network use, streamed
+  for progress), then given to `downloads.download` as a blob URL (`conflictAction: "uniquify"`, name from
+  `saveFileName`) and awaited (`downloadFinished`). `SAVE_CONCURRENCY` 2, one per host, grid order. Card overlay
+  (`renderSaveOverlay`, `.image-save[data-state]`): Queued for download → progress bar (indeterminate without a
+  length) → a tick that fades (`SAVE_DONE_MS`) → nothing; failures show "Couldn't save · <code>". Stop aborts.
+  The card's image still loads from the web. Chrome: `SAVE_PERMISSIONS` adds `downloads.ui`, and `setDownloadUi()`
+  hides the download bubble only while a run goes (it's profile-wide): off in `startSaving`, on in
+  `finishSaveRun`, on `pagehide` and on every load.
 - **"Deleted image" placeholders** are real images hosts serve in place of removed ones.
-  Hidden via: any HTTP error (`ImageGoneError` — i.redd.it sends a 404 *with* an image
+  Never shown as images; they get a broken-image card instead (code = the status, or "Removed"). Caught via: any HTTP error (`ImageGoneError` — i.redd.it sends a 404 *with* an image
   body, so never fall back to browser decode after an HTTP error); a redirect to a
   `PLACEHOLDER_URL` path (imgur → `/removed.png`); or `titleMatchesDims` — Firefox titles
   image bookmarks "name.jpg (W×H)", and a clearly different shape now means it was

@@ -11,7 +11,8 @@
     "<all_urls>"
   ],
   "optional_permissions": [
-    "nativeMessaging"
+    "nativeMessaging",
+    "downloads"
   ],
 
   "icons": {

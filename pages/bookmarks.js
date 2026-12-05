@@ -70,6 +70,7 @@ const OLD_LABELS_PREFIX = "bmgallery::labels::";         // the same, from the u
 const MAX_TAG_VOCABULARY = 300;                          // most-used added tags sent along with "Analyze with AI"
 const NET_STATS_KEY = "bmgallery::netstats";             // counts of the requests Packrat makes (Insights › Network use)
 const AI_STATS_KEY = "bmgallery::aistats";               // token usage of the helper's AI tasks (Insights › AI)
+const SAVED_IMAGES_KEY = "bmgallery::savedImages";       // image url -> { at } once "Save all images" saved it
 const NET_MAX_HOSTS = 400;                               // sites kept in those counts (the busiest)
 const NET_MAX_DAYS = 60;                                 // days kept in the per-day counts
 
@@ -416,6 +417,7 @@ async function loadStorage() {
   trash = Array.isArray(stored[TRASH_KEY]) ? stored[TRASH_KEY] : [];
   folderRemap = stored[FOLDER_REMAP_KEY] || {};
   helperResult = stored[HELPER_RESULT_KEY] || null;
+  savedImages = stored[SAVED_IMAGES_KEY] || {};
   const savedAi = stored[AI_STATS_KEY];
   if (savedAi && savedAi.total && savedAi.models && savedAi.tasks) aiStats = { taskModels: {}, ...savedAi }; // taskModels is newer
   const savedNet = stored[NET_STATS_KEY];
@@ -1768,11 +1770,16 @@ const ROW_ICONS = {
   refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5"/><path d="M20 3.5v5h-5"/>',
   copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  "chevron-left": '<path d="M15 5l-7 7 7 7"/>',
+  "chevron-right": '<path d="M9 5l7 7-7 7"/>',
+  // A picture frame with a crack through it (the Images tab's failed cards).
+  "broken-image": '<path d="M11 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7"/><path d="M15 20h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3"/><path d="M14 4l-2.5 5 3 3-2 4 1.5 4"/><path d="M3 16l4-4 3 3"/><circle cx="17" cy="9" r="1.5"/>',
   remove: '<path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.9 12.5h9.2l.9-12.5"/><path d="M10 11v5.5"/><path d="M14 11v5.5"/>',
 };
 const rowIconCache = new Map(); // kind -> parsed <svg>, cloned for each row
 
-function rowActionButton(kind, label, onClick) {
+// A fresh copy of one of the ROW_ICONS outlines as an <svg>.
+function iconSvg(kind) {
   let icon = rowIconCache.get(kind);
   if (!icon) {
     const holder = document.createElement("div");
@@ -1780,12 +1787,16 @@ function rowActionButton(kind, label, onClick) {
     icon = holder.firstChild;
     rowIconCache.set(kind, icon);
   }
+  return icon.cloneNode(true);
+}
+
+function rowActionButton(kind, label, onClick) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = `row-action row-action-${kind}`;
   btn.title = label;
   btn.setAttribute("aria-label", label);
-  btn.append(icon.cloneNode(true));
+  btn.append(iconSvg(kind));
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     onClick();
@@ -2358,6 +2369,7 @@ panelInsights.addEventListener("scroll", () => { chartTooltip.hidden = true; });
 const NET_KINDS = [
   ["page", "Page checks", "Reading each bookmarked page for its preview"],
   ["probe", "Image size checks", "The first few KB of an image, to lay out the Images tab"],
+  ["download", "Saved images", "Image files saved to your Downloads folder (Images › Save all images)"],
   ["images", "Images shown", "Thumbnails, site icons and image cards, loaded by the browser"],
   ["sync", "Reddit sync", "Import & sync"],
   ["helper", "Local helper", "The optional helper on this computer"],
@@ -2790,13 +2802,51 @@ setupWidgets();
    ============================================================ */
 
 /*
-   A card only appears once its image is known to be real and its size is
-   known. Each image is "probed" first: just enough of the file is
-   downloaded to read its dimensions from the header (then the download is
-   aborted), so the card goes straight in at its final height, pulsing
-   until the image itself arrives. Anything that fails — page fetch, probe,
-   or the image load itself — is simply never shown.
+   A card only appears once its image's size is known. Each image is "probed" first: just enough of
+   the file is downloaded to read its dimensions from the header (then the download is aborted), so
+   the card goes straight in at its final height, with a spinner until the image itself arrives.
+   Anything that fails — page fetch, probe, the image load itself, or a host's "deleted" placeholder —
+   gets a broken-image card instead (IMAGE_FAILED_SHAPE), with a short code: the HTTP status, or
+   Timeout / Network error / Removed / Not an image / Can't load.
 */
+
+const IMAGE_FAILED_SHAPE = { w: 4, h: 3 }; // a failed image's card, whose real size is unknown
+
+// The short code a failed image's card shows, from the error its page fetch, probe or check threw.
+function imageFailureCode(e) {
+  const message = String((e && e.message) || e || "");
+  const http = message.match(/HTTP (\d{3})/);
+  if (http) return http[1];
+  if (/placeholder/i.test(message)) return "Removed";
+  if (/not an image/i.test(message)) return "Not an image";
+  if ((e && (e.name === "AbortError" || e.name === "TimeoutError")) || /timed? ?out|aborted/i.test(message)) return "Timeout";
+  if (NETWORK_ERROR.test(message)) return "Network error";
+  return "Can't load";
+}
+
+const IMAGE_FAILURE_REASONS = {
+  401: "Needs a sign-in", 403: "Access denied", 404: "Not found", 410: "Gone", 429: "Too many requests",
+  Removed: "The host replaced it with a placeholder", Timeout: "No answer in time",
+  "Network error": "Couldn't reach the site", "Not an image": "The address isn't an image",
+  "Can't load": "The browser couldn't show it",
+};
+
+function imageFailureReason(code) {
+  if (IMAGE_FAILURE_REASONS[code]) return IMAGE_FAILURE_REASONS[code];
+  if (/^5\d\d$/.test(code)) return "Server error";
+  if (/^4\d\d$/.test(code)) return "Refused by the site";
+  return "";
+}
+
+// After an <img> fails to load: ask the host directly for the status code it answers with.
+async function diagnoseImage(src) {
+  try {
+    await probeImageHeader(src);
+    return "Can't load"; // the file is there; the browser still wouldn't show it
+  } catch (e) {
+    return imageFailureCode(e);
+  }
+}
 
 function getImageBookmarks() {
   return allBookmarks.filter((b) => getCategoryForBookmark(b) === "Images");
@@ -2821,6 +2871,7 @@ function knownImageDims(src) {
   const dims = imageDims.get(src);
   if (!dims || dims.v !== IMAGE_DIMS_VERSION) return null; // never probed, or by an older, laxer version
   if (dims.failed && Date.now() - dims.at > IMAGE_RETRY_MS) return null; // give old failures another go
+  if (dims.failed && !dims.code) return null; // failed before failures kept their code: find it out
   return dims;
 }
 
@@ -2837,6 +2888,7 @@ function saveImageDims(src, dims) {
 let imageColumns = [];               // { el, height } — height measured in column widths
 let imageColumnWidth = 300;
 const placedImageCards = new Map();  // bookmark url -> card element
+const imageOrder = [];               // { bookmark, src, card } in placement order (≈ reading order): the slideshow
 const pendingImageSrcs = new Map();  // image url -> bookmarks waiting for its probe
 let imageBookmarkList = [];          // image bookmarks as of the last full render
 
@@ -2856,6 +2908,7 @@ function renderImagesTab() {
   });
   imageColumnWidth = Math.max(1, (imagesMasonryEl.clientWidth - IMAGE_GAP_PX * (count - 1)) / count);
   placedImageCards.clear();
+  imageOrder.length = 0;
   pendingImageSrcs.clear();
 
   imageBookmarkList = getImageBookmarks();
@@ -2869,12 +2922,20 @@ function considerImageBookmark(bookmark) {
   const src = imageSrcFor(bookmark);
   if (!src) {
     // A page (e.g. an imgur gallery) needs its og:image found first.
-    if (!isDirectImageUrl(bookmark.url) && !readCache(bookmark.url)) enqueueFetch(bookmark, false, "images");
+    const record = readCache(bookmark.url);
+    if (record && record.status === "error") placeImageCard(bookmark, "", null, imageFailureCode(record.error));
+    else if (!isDirectImageUrl(bookmark.url) && !record) enqueueFetch(bookmark, false, "images");
     return;
   }
   const dims = knownImageDims(src);
-  if (dims && dims.failed) return;
-  if (dims && !titleMatchesDims(bookmark.title, dims)) return;
+  if (dims && dims.failed) {
+    placeImageCard(bookmark, src, null, dims.code);
+    return;
+  }
+  if (dims && !titleMatchesDims(bookmark.title, dims)) {
+    placeImageCard(bookmark, src, null, "Removed");
+    return;
+  }
   if (dims) {
     placeImageCard(bookmark, src, dims);
     return;
@@ -2896,27 +2957,70 @@ function titleMatchesDims(title, dims) {
   return Math.min(drift, driftRotated) < 0.03;
 }
 
-function placeImageCard(bookmark, src, dims) {
+// failure: a code (imageFailureCode) for a broken-image card instead of the image.
+function placeImageCard(bookmark, src, dims, failure = "") {
+  const shape = failure ? IMAGE_FAILED_SHAPE : dims;
   const column = imageColumns.reduce((a, b) => (b.height < a.height ? b : a));
-  const card = buildImageCard(bookmark, src, dims);
+  const card = buildImageCard(bookmark, src, shape, failure);
   column.el.appendChild(card);
-  column.height += dims.h / dims.w + (IMAGE_CAPTION_PX + IMAGE_GAP_PX) / imageColumnWidth;
+  column.height += shape.h / shape.w + (IMAGE_CAPTION_PX + IMAGE_GAP_PX) / imageColumnWidth;
   placedImageCards.set(bookmark.url, card);
+  const entry = { bookmark, src, card };
+  imageOrder.push(entry);
+  // Clicking a card opens the slideshow at it; a broken one opens the bookmark's details instead.
+  const open = () => (isFailedImageCard(card) ? openBookmarkCard(bookmark, card) : openLightbox(entry));
+  card.addEventListener("click", open);
+  card.addEventListener("keydown", (e) => {
+    if (e.target === card && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      open();
+    }
+  });
 }
 
-function buildImageCard(bookmark, src, dims) {
-  const card = document.createElement("a");
+function isFailedImageCard(card) {
+  return Boolean(card.querySelector(".image-frame.is-error"));
+}
+
+// Turns a card's frame into the broken-image state, in place (the card keeps its size).
+function showImageFailure(frame, code) {
+  frame.classList.remove("loaded");
+  frame.classList.add("is-error");
+  const reason = imageFailureReason(code);
+  frame.setAttribute("role", "img");
+  frame.setAttribute("aria-label", `Image couldn't load: ${code}${reason ? `, ${reason}` : ""}`);
+  frame.replaceChildren(
+    iconSvg("broken-image"),
+    chartEl("span", "image-error-code", code),
+    ...(reason ? [chartEl("span", "image-error-reason", reason)] : []),
+  );
+  updateImagesLabel();
+}
+
+function buildImageCard(bookmark, src, dims, failure = "") {
+  const card = document.createElement("div");
   card.className = "image-card";
-  card.href = bookmark.url;
-  card.target = "_blank";
-  card.rel = "noopener noreferrer";
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
 
   // The frame has the image's exact aspect ratio from the start, so
   // nothing moves when the image arrives; it pulses until then.
   const frame = document.createElement("div");
-  frame.className = "image-frame";
-  frame.style.setProperty("--shimmer-delay", shimmerDelay());
+  frame.className = "image-frame"; // shows a spinner until .loaded or .is-error
   frame.style.aspectRatio = `${dims.w} / ${dims.h}`;
+
+  // Under the image: its own address, a link to the image file itself (grey, blue on hover). A failed
+  // card with no image address links to the bookmark.
+  const caption = document.createElement("div");
+  caption.className = "image-card-caption";
+  caption.append(addressLink({ url: src || bookmark.url }, "image-card-link"));
+  card.setAttribute("aria-label", `View ${imageTitle(bookmark)}`);
+  card.append(frame, caption);
+
+  if (failure) {
+    showImageFailure(frame, failure);
+    return card;
+  }
 
   const img = document.createElement("img");
   img.loading = "lazy";
@@ -2925,9 +3029,7 @@ function buildImageCard(bookmark, src, dims) {
   img.addEventListener("load", () => {
     const natural = { w: img.naturalWidth, h: img.naturalHeight };
     if (natural.w && !titleMatchesDims(bookmark.title, natural)) {
-      card.remove(); // the host swapped in a placeholder since we probed it
-      placedImageCards.delete(bookmark.url);
-      updateImagesLabel();
+      showImageFailure(frame, "Removed"); // the host swapped in a placeholder since we probed it
       return;
     }
     frame.classList.add("loaded");
@@ -2938,22 +3040,401 @@ function buildImageCard(bookmark, src, dims) {
       saveImageDims(src, { w: img.naturalWidth, h: img.naturalHeight, at: Date.now() });
     }
   });
-  img.addEventListener("error", () => {
-    card.remove();
-    placedImageCards.delete(bookmark.url);
-    saveImageDims(src, { failed: true, at: Date.now() });
-    updateImagesLabel();
+  img.addEventListener("error", async () => {
+    // <img> errors carry no status: the spinner keeps going while the host is asked for one.
+    const code = await diagnoseImage(src);
+    if (!frame.isConnected) return;
+    showImageFailure(frame, code);
+    saveImageDims(src, { failed: true, code, at: Date.now() });
   });
   img.src = src;
   frame.appendChild(img);
-
-  const record = readCache(bookmark.url);
-  const caption = document.createElement("div");
-  caption.className = "image-card-caption";
-  caption.textContent = (record && record.status === "ok" && record.ogTitle) || bookmark.title;
-
-  card.append(frame, caption);
+  renderSaveOverlay(frame, src);
   return card;
+}
+
+function imageTitle(bookmark) {
+  const record = readCache(bookmark.url);
+  return (record && record.status === "ok" && record.ogTitle) || bookmark.title || hostnameOf(bookmark.url);
+}
+
+/* ---------- Slideshow: a full-window view of one image, ← / → through the rest ----------
+   Built once. Steps through imageOrder (the order cards were placed, so roughly reading order),
+   skipping broken cards; the neighbours are preloaded. Esc, ×, or a click outside the image closes it. */
+
+let lightbox = null;   // { el, stage, img, title, link, count, prev, next, close }
+let lightboxEntry = null;
+let lightboxReturnFocus = null;
+
+function slideshowEntries() {
+  return imageOrder.filter((entry) => entry.src && entry.card.isConnected && !isFailedImageCard(entry.card));
+}
+
+// Where an entry is in the slideshow, by bookmark (a re-render, e.g. on resize, makes new entry objects).
+function slideshowIndex(entries, entry) {
+  return entry ? entries.findIndex((e) => e.bookmark.url === entry.bookmark.url) : -1;
+}
+
+function buildLightbox() {
+  const el = chartEl("div", "lightbox");
+  el.hidden = true;
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-label", "Image viewer");
+  el.tabIndex = -1; // a click on the image keeps focus here, so the arrow keys and Esc still work
+  const button = (className, label, icon) => {
+    const btn = chartEl("button", className);
+    btn.type = "button";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+    if (icon) btn.append(iconSvg(icon));
+    else btn.textContent = "×";
+    return btn;
+  };
+  const close = button("lightbox-close", "Close (Esc)");
+  const prev = button("lightbox-nav lightbox-prev", "Previous image (←)", "chevron-left");
+  const next = button("lightbox-nav lightbox-next", "Next image (→)", "chevron-right");
+  const stage = chartEl("div", "lightbox-stage");
+  const img = chartEl("img");
+  img.alt = "";
+  img.decoding = "async";
+  stage.append(img);
+  const title = chartEl("div", "lightbox-title");
+  const link = chartEl("div", "lightbox-link");
+  const count = chartEl("span", "lightbox-count");
+  const meta = chartEl("div", "lightbox-meta");
+  meta.append(link, count);
+  const caption = chartEl("div", "lightbox-caption");
+  caption.append(title, meta);
+  el.append(stage, caption, prev, next, close);
+  document.body.append(el);
+
+  img.addEventListener("load", () => stage.classList.add("loaded"));
+  img.addEventListener("error", () => stage.classList.add("loaded", "is-error"));
+  close.addEventListener("click", closeLightbox);
+  prev.addEventListener("click", () => stepLightbox(-1));
+  next.addEventListener("click", () => stepLightbox(1));
+  // A click on the dark area (not the image, caption or buttons) closes it.
+  el.addEventListener("click", (e) => {
+    if (e.target === el || e.target === stage) closeLightbox();
+  });
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeLightbox();
+    else if (e.key === "ArrowLeft") stepLightbox(-1);
+    else if (e.key === "ArrowRight") stepLightbox(1);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  return { el, stage, img, title, link, count, prev, next, close };
+}
+
+function openLightbox(entry) {
+  if (!lightbox) lightbox = buildLightbox();
+  lightboxReturnFocus = entry.card;
+  lightbox.el.hidden = false;
+  document.body.classList.add("lightbox-open");
+  showLightboxEntry(entry);
+  lightbox.close.focus();
+}
+
+function closeLightbox() {
+  if (!lightbox || lightbox.el.hidden) return;
+  lightbox.el.hidden = true;
+  lightbox.img.removeAttribute("src");
+  document.body.classList.remove("lightbox-open");
+  lightboxEntry = null;
+  if (lightboxReturnFocus && lightboxReturnFocus.isConnected) lightboxReturnFocus.focus();
+}
+
+function stepLightbox(delta) {
+  const entries = slideshowEntries();
+  if (!entries.length) return closeLightbox();
+  const at = slideshowIndex(entries, lightboxEntry);
+  const index = at === -1 ? 0 : (at + delta + entries.length) % entries.length; // wraps around
+  showLightboxEntry(entries[index]);
+}
+
+function showLightboxEntry(entry) {
+  lightboxEntry = entry;
+  lightboxReturnFocus = entry.card;
+  const entries = slideshowEntries();
+  const index = slideshowIndex(entries, entry);
+  const { stage, img, title, link, count, prev, next } = lightbox;
+  stage.classList.remove("loaded", "is-error");
+  img.src = entry.src;
+  img.alt = imageTitle(entry.bookmark);
+  title.textContent = imageTitle(entry.bookmark);
+  link.replaceChildren(addressLink({ url: entry.src }, "lightbox-url"));
+  count.textContent = index === -1 ? "" : `${(index + 1).toLocaleString()} of ${entries.length.toLocaleString()}`;
+  prev.hidden = next.hidden = entries.length < 2;
+  // Preload the neighbours, so stepping is instant.
+  if (entries.length > 1 && index !== -1) {
+    for (const d of [-1, 1]) new Image().src = entries[(index + d + entries.length) % entries.length].src;
+  }
+}
+
+/* ---------- Save all images ----------
+   The button above the grid saves every image shown (not broken, not saved before) into
+   Downloads/Packrat/Images: extensions can only write inside the browser's download folder. The
+   optional "downloads" permission is asked for on the first press. Each file is fetched here (so
+   its progress shows on its card and it counts in Network use), then handed to downloads.download
+   as a blob. Two at a time, one per site, in the grid's order. A card shows "Queued for download",
+   then a progress bar, then a tick that fades, then just the image (which still loads from the web). */
+
+const SAVE_FOLDER = "Packrat/Images";
+const SAVE_CONCURRENCY = 2;
+const SAVE_DONE_MS = 1600;   // how long the tick shows
+let savedImages = {};        // image url -> { at } (persisted)
+const saveState = new Map(); // image url -> { state: "queued" | "saving" | "done" | "error", received, total, code, controller }
+const saveQueue = [];        // image urls waiting
+const saveHostsActive = new Map();
+let savesActive = 0;
+let saveRun = null;          // { total, saved, failed } while a run is going
+
+// Chrome only (its manifest lists it): "downloads.ui" lets a run hide the download bubble, which would
+// otherwise pop up for every file. Firefox has no equivalent; its downloads panel may show.
+const SAVE_PERMISSIONS = ["downloads",
+  ...((browser.runtime.getManifest().optional_permissions || []).includes("downloads.ui") ? ["downloads.ui"] : [])];
+
+// The setting is for the whole browser profile, so it's off only while a run is going, and put back
+// after (also on load, in case the page closed mid-run). Chrome refuses to turn it back on while
+// another extension keeps it off; that's fine.
+function setDownloadUi(enabled) {
+  if (!browser.downloads || typeof browser.downloads.setUiOptions !== "function") return;
+  browser.permissions.contains({ permissions: ["downloads.ui"] })
+    .then((has) => has && browser.downloads.setUiOptions({ enabled }))
+    .catch(() => {});
+}
+setDownloadUi(true);
+window.addEventListener("pagehide", () => {
+  if (saveRun) setDownloadUi(true);
+});
+
+const imagesSaveBtn = document.getElementById("images-save-btn");
+const imagesSaveStatus = document.getElementById("images-save-status");
+
+function unsavedImageSrcs() {
+  const srcs = new Set();
+  for (const entry of slideshowEntries()) if (!savedImages[entry.src]) srcs.add(entry.src);
+  return [...srcs];
+}
+
+function renderSaveButton() {
+  if (saveRun) {
+    imagesSaveBtn.hidden = false;
+    imagesSaveBtn.textContent = "Stop saving";
+    const left = saveRun.total - saveRun.saved - saveRun.failed;
+    imagesSaveStatus.textContent = `Saving to Downloads/${SAVE_FOLDER}: ${saveRun.saved.toLocaleString()} of ${saveRun.total.toLocaleString()} saved` +
+      (saveRun.failed ? `, ${saveRun.failed.toLocaleString()} couldn't be saved` : "") + (left ? "…" : "");
+    return;
+  }
+  const unsaved = unsavedImageSrcs().length;
+  const saved = Object.keys(savedImages).length;
+  imagesSaveBtn.hidden = !unsaved;
+  imagesSaveBtn.textContent = saved ? `Save ${plural(unsaved, "new image")}` : "Save all images";
+  imagesSaveBtn.title = `Save every image shown here to Downloads/${SAVE_FOLDER}`;
+  if (!imagesSaveStatus.dataset.keep) imagesSaveStatus.textContent = saved && !unsaved ? `All shown images are saved in Downloads/${SAVE_FOLDER}.` : "";
+}
+
+imagesSaveBtn.addEventListener("click", () => {
+  if (saveRun) {
+    stopSaving();
+    return;
+  }
+  // First thing in the click: Firefox only lets an add-on ask during the user's action.
+  browser.permissions.request({ permissions: SAVE_PERMISSIONS }).then((granted) => {
+    if (!granted) showToast("Packrat needs permission to download files to save your images.");
+    else if (!browser.downloads) showToast("Reload Packrat, then press Save again.");
+    else startSaving();
+  }, (e) => showToast(`Couldn't ask for the download permission: ${e.message || e}`));
+});
+
+function startSaving() {
+  const srcs = unsavedImageSrcs();
+  if (!srcs.length) return;
+  delete imagesSaveStatus.dataset.keep;
+  saveRun = { total: srcs.length, saved: 0, failed: 0 };
+  setDownloadUi(false);
+  for (const src of srcs) {
+    saveState.set(src, { state: "queued" });
+    saveQueue.push(src);
+    updateSaveOverlays(src);
+  }
+  renderSaveButton();
+  pumpSaves();
+}
+
+function stopSaving() {
+  for (const src of saveQueue.splice(0)) {
+    saveState.delete(src);
+    updateSaveOverlays(src);
+  }
+  for (const state of saveState.values()) if (state.controller) state.controller.abort();
+  finishSaveRun("Stopped.");
+}
+
+function finishSaveRun(prefix = "") {
+  if (!saveRun) return;
+  const { saved, failed } = saveRun;
+  saveRun = null;
+  setDownloadUi(true);
+  imagesSaveStatus.dataset.keep = "1"; // the summary stays until the next run
+  imagesSaveStatus.textContent = `${prefix ? prefix + " " : ""}Saved ${plural(saved, "image")} to Downloads/${SAVE_FOLDER}` +
+    (failed ? `; ${failed.toLocaleString()} couldn't be saved.` : ".");
+  renderSaveButton();
+}
+
+function pumpSaves() {
+  while (saveRun && savesActive < SAVE_CONCURRENCY) {
+    const index = saveQueue.findIndex((src) => !saveHostsActive.get(hostnameOf(src)));
+    if (index === -1) break;
+    const src = saveQueue.splice(index, 1)[0];
+    const host = hostnameOf(src);
+    savesActive += 1;
+    saveHostsActive.set(host, (saveHostsActive.get(host) || 0) + 1);
+    saveImageFile(src).finally(() => {
+      savesActive -= 1;
+      saveHostsActive.set(host, saveHostsActive.get(host) - 1);
+      pumpSaves();
+    });
+  }
+  if (saveRun && !savesActive && !saveQueue.length) finishSaveRun();
+}
+
+async function saveImageFile(src) {
+  const controller = new AbortController();
+  const state = { state: "saving", received: 0, total: 0, controller };
+  saveState.set(src, state);
+  updateSaveOverlays(src);
+  const net = trackRequest("download", src);
+  let blobUrl = "";
+  try {
+    const response = await fetch(src, { signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer" });
+    net.outcome = statusOutcome(response.status);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const type = (response.headers.get("content-type") || "").split(";")[0].trim();
+    if (/^text\//i.test(type)) throw new Error("Not an image");
+    state.total = Number(response.headers.get("content-length")) || 0;
+    const reader = response.body.getReader();
+    const chunks = [];
+    let lastPaint = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      state.received += value.length;
+      if (performance.now() - lastPaint > 120) { // progress, a few times a second
+        lastPaint = performance.now();
+        updateSaveOverlays(src);
+      }
+    }
+    net.done("ok", state.received);
+    blobUrl = URL.createObjectURL(new Blob(chunks, { type }));
+    const id = await browser.downloads.download({
+      url: blobUrl,
+      filename: `${SAVE_FOLDER}/${saveFileName(src, type)}`,
+      conflictAction: "uniquify",
+      saveAs: false,
+    });
+    await downloadFinished(id);
+    savedImages[src] = { at: Date.now() };
+    browser.storage.local.set({ [SAVED_IMAGES_KEY]: savedImages }).catch(() => {});
+    state.state = "done";
+    if (saveRun) saveRun.saved += 1;
+    setTimeout(() => {
+      if (saveState.get(src) === state) {
+        saveState.delete(src);
+        updateSaveOverlays(src);
+      }
+    }, SAVE_DONE_MS);
+  } catch (e) {
+    if (!net.finished) net.done(net.outcome || errorOutcome(e, controller.signal), state.received);
+    if (controller.signal.aborted) {
+      saveState.delete(src); // stopped: back to just the image
+    } else {
+      state.state = "error";
+      state.code = imageFailureCode(e);
+      if (saveRun) saveRun.failed += 1;
+    }
+  } finally {
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    state.controller = null;
+    updateSaveOverlays(src);
+    renderSaveButton();
+  }
+}
+
+// "Photo 1.JPG" from the address, made safe for a file name, with an extension from the type if it has none.
+function saveFileName(src, type) {
+  let name = "";
+  try {
+    name = decodeURIComponent(new URL(src).pathname.split("/").filter(Boolean).pop() || "");
+  } catch (e) {
+    // keep it empty
+  }
+  name = name.replace(/[^\w.\- ]+/g, "_").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 100) || "image";
+  if (!/\.[a-z0-9]{2,5}$/i.test(name)) {
+    const ext = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/avif": "avif",
+      "image/svg+xml": "svg", "image/bmp": "bmp", "image/heic": "heic" }[type.toLowerCase()];
+    if (ext) name += "." + ext;
+  }
+  return name;
+}
+
+// Resolves when the browser has written the file; rejects if the download was interrupted.
+function downloadFinished(id) {
+  return new Promise((resolve, reject) => {
+    const settle = (state, error) => {
+      if (state === "complete") { stop(); resolve(); }
+      else if (state === "interrupted") { stop(); reject(new Error(error || "The download was interrupted")); }
+    };
+    const listener = (delta) => {
+      if (delta.id === id && delta.state) settle(delta.state.current, delta.error && delta.error.current);
+    };
+    const stop = () => browser.downloads.onChanged.removeListener(listener);
+    browser.downloads.onChanged.addListener(listener);
+    browser.downloads.search({ id }).then(([item]) => item && settle(item.state, item.error), () => {});
+  });
+}
+
+// Redraws the save overlay on every card showing this image.
+function updateSaveOverlays(src) {
+  for (const entry of imageOrder) {
+    if (entry.src !== src || !entry.card.isConnected) continue;
+    const frame = entry.card.querySelector(".image-frame");
+    if (frame && !frame.classList.contains("is-error")) renderSaveOverlay(frame, src);
+  }
+}
+
+function renderSaveOverlay(frame, src) {
+  const state = saveState.get(src);
+  let overlay = frame.querySelector(".image-save");
+  if (!state) {
+    if (overlay) overlay.remove();
+    return;
+  }
+  if (!overlay) {
+    overlay = chartEl("div", "image-save");
+    frame.append(overlay);
+  }
+  overlay.dataset.state = state.state;
+  if (state.state === "queued") {
+    overlay.replaceChildren(chartEl("span", "image-save-text", "Queued for download"));
+  } else if (state.state === "saving") {
+    const pct = state.total ? Math.min(100, Math.round((state.received / state.total) * 100)) : 0;
+    const bar = chartEl("div", "image-save-bar");
+    const fill = chartEl("div", "image-save-fill");
+    if (state.total) fill.style.width = pct + "%";
+    else bar.classList.add("is-indeterminate");
+    bar.append(fill);
+    overlay.replaceChildren(chartEl("span", "image-save-text",
+      state.total ? `Downloading ${pct}%` : `Downloading ${formatBytes(state.received)}`), bar);
+  } else if (state.state === "done") {
+    overlay.replaceChildren(iconSvg("check"));
+  } else {
+    overlay.replaceChildren(chartEl("span", "image-save-text", `Couldn't save · ${state.code}`));
+  }
 }
 
 // Called when a page fetch finishes — an image page may now have its og:image.
@@ -2972,10 +3453,13 @@ function onImageProbed(src) {
 
 function updateImagesLabel() {
   const shown = placedImageCards.size;
+  const failed = imagesMasonryEl.querySelectorAll(".image-frame.is-error").length;
   const checking = pendingImageSrcs.size > 0 || fetchQueue.some((item) => item.source === "images") ||
     imageBookmarkList.some((b) => (readCache(b.url) || {}).status === "loading");
-  imagesCountLabel.textContent = `${plural(shown, "image")}` + (checking ? " · checking more…" : "");
+  imagesCountLabel.textContent = plural(shown - failed, "image") + (failed ? ` · ${failed.toLocaleString()} couldn't load` : "") +
+    (checking ? " · checking more…" : "");
   imagesEmptyState.hidden = shown > 0 || checking;
+  renderSaveButton();
 }
 
 /* ---------- Probe queue (separate from the page-fetch queue) ---------- */
@@ -3003,7 +3487,7 @@ function pumpProbes() {
 
     probeImageSize(src)
       .then(({ width, height }) => saveImageDims(src, { w: width, h: height, at: Date.now() }))
-      .catch(() => saveImageDims(src, { failed: true, at: Date.now() }))
+      .catch((e) => saveImageDims(src, { failed: true, code: imageFailureCode(e), at: Date.now() }))
       .finally(() => {
         activeProbes -= 1;
         probeHostsInFlight.set(host, probeHostsInFlight.get(host) - 1);
@@ -3019,6 +3503,7 @@ function pumpProbes() {
 class ImageGoneError extends Error {}
 
 async function probeImageSize(src) {
+  let fetchError = null;
   try {
     const size = await probeImageHeader(src);
     if (size) return size;
@@ -3026,10 +3511,15 @@ async function probeImageSize(src) {
     if (e instanceof ImageGoneError) throw e;
     // Network-level failure: some hosts refuse a plain fetch but serve an
     // <img> fine — fall through.
+    fetchError = e;
   }
   // Unparseable format (AVIF, HEIC, ...) or the fetch was refused: let the
-  // browser load and decode it.
-  return decodeImageSize(src);
+  // browser load and decode it. If that fails too, the fetch's error says more (timeout, network).
+  try {
+    return await decodeImageSize(src);
+  } catch (e) {
+    throw fetchError || e;
+  }
 }
 
 // Reads the response stream only until the dimensions can be parsed.

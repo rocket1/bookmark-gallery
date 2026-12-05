@@ -117,6 +117,12 @@ the sites' own favicons):
 - **identity** — Only for the optional "Connect Reddit" feature: opens Reddit's own sign-in
   page with `identity.launchWebAuthFlow` and receives the OAuth result, so the user never
   types a Reddit password into the extension.
+- **downloads** (optional, requested at runtime) — Only for "Save all images" in the Images tab:
+  saves the image files the user's image bookmarks point to into their download folder
+  (Packrat/Images). Requested when the user first presses that button; nothing else uses it.
+- **downloads.ui** (Chrome only, optional, requested with downloads) — Hides Chrome's download
+  bubble while "Save all images" runs (`downloads.setUiOptions`), so it doesn't open for every
+  file; it's turned back on when the run ends, is stopped, or the page closes.
 - **nativeMessaging** (optional, requested at runtime) — Only for the optional local helper:
   the extension asks the user's own launcher program (`server/launcher/` in the repository, which
   the user installs themselves) to start the helper on their computer, and to save the user's own

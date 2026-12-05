@@ -110,6 +110,11 @@ It only changes your bookmarks when you ask it to: removing duplicates or broken
 links, deleting empty folders, reorganising with Smart cleanup, restoring from
 its trash, or adding items with Import & sync. Every change can be undone.
 
+If you press **Save all images** in the Images tab, it downloads the image files shown
+there from the sites they're on and saves them in your browser's download folder, under
+Packrat/Images. Nothing is sent anywhere else; it remembers which images it saved (their
+addresses) in its local storage so they aren't saved twice.
+
 ## What is shared
 
 Nothing. The developer receives no data of any kind. No data is sold, shared with
@@ -126,6 +131,8 @@ local-only helper check described above, plus Reddit's API if you connect Reddit
 | Storage / unlimited storage | Keep the preview cache on your device. Large collections need more than the default 10 MB (Chrome). |
 | Identity | Open Reddit's sign-in page in a window and receive the result, if you connect Reddit. Not used otherwise. |
 | Native messaging (optional, asked for only if you press **Start helper**) | Ask the optional helper's launcher, a program on your own computer, to start the helper. Not used otherwise. |
+| Downloads (optional, asked for only if you press **Save all images**) | Save the image files shown in the Images tab to your download folder (Packrat/Images). Not used otherwise. |
+| Download bar (Chrome only, optional, asked for with Downloads) | Hide Chrome's download bubble while Save all images runs, so it doesn't pop up for every file. It's shown again as soon as saving ends. |
 | Access to all websites | Bookmarks can point at any site, so the extension needs to be allowed to request any of them to read its preview and check whether it still works. |
 
 ## Changes and contact
