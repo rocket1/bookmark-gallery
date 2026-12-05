@@ -7,7 +7,8 @@
    Recipe data most recipe sites publish (JSON-LD, or microdata on older
    sites) when a page is fetched; clicking a card opens a full recipe sheet
    with ingredients and method. Bookmarks guessed to be recipes but without
-   that data still get a simpler card that opens the original page.
+   that data still get a simpler card that opens the bookmark's details card.
+   Only a card's address line (with its copy icon) opens the original page.
 
    Everything read from a page is reduced to plain text and only ever put
    into the DOM with textContent; image URLs must be http(s).
@@ -432,7 +433,7 @@
     }, { root: ui.scroll, rootMargin: "800px 0px" }).observe(ui.sentinel);
 
     ui.grid.addEventListener("click", (e) => {
-      if (e.target.closest("a")) return; // the card's own "open page" link
+      if (e.target.closest("a, button")) return; // the card's address link and copy icon
       const card = e.target.closest(".recipe-card");
       if (card) openEntry(card);
     });
@@ -578,14 +579,8 @@
     if (!recipe) card.classList.add("is-basic");
 
     const top = entry.media || (entry.media = media("recipe-card-media", entry));
-    top.querySelectorAll(".recipe-time-badge, .recipe-card-open").forEach((n) => n.remove()); // from a previous card
+    top.querySelectorAll(".recipe-time-badge").forEach((n) => n.remove()); // from a previous card
     if (recipe && recipe.totalMin) top.appendChild(el("span", "recipe-time-badge", `⏱ ${formatMinutes(recipe.totalMin)}`));
-    const open = el("a", "recipe-card-open", "↗");
-    open.href = bookmark.url;
-    open.target = "_blank";
-    open.rel = "noopener noreferrer";
-    open.title = "Open the original page";
-    top.appendChild(open);
 
     const body = el("div", "recipe-card-body");
     body.appendChild(el("div", "recipe-card-site", entry.site));
@@ -602,9 +597,14 @@
     } else if (entry.pending) {
       meta.appendChild(el("span", "recipe-chip recipe-chip-muted recipe-chip-pending", "Reading recipe…"));
     } else {
-      meta.appendChild(el("span", "recipe-card-note", "No recipe details · opens the original ↗"));
+      meta.appendChild(el("span", "recipe-card-note", "No recipe details"));
     }
     if (meta.childElementCount) body.appendChild(meta);
+
+    // The shortened address opens the original page; the card itself opens the sheet or details.
+    const address = el("div", "recipe-card-address");
+    address.append(state.ctx.addressLink(bookmark, "recipe-card-url"), state.ctx.copyButton(bookmark));
+    body.appendChild(address);
 
     card.append(top, body);
     return card;
@@ -614,7 +614,7 @@
     const entry = state.entryCache.get(card.dataset.url);
     if (!entry) return;
     if (!entry.recipe) {
-      window.open(entry.bookmark.url, "_blank", "noopener");
+      state.ctx.openDetails(entry.bookmark, card); // no recipe data: the bookmark's details card
       return;
     }
     state.lastFocus = card;

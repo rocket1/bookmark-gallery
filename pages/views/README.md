@@ -57,6 +57,8 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
 | `ctx.isActive()`, `ctx.scheduleRender()` | Whether the tab is showing; ask for a throttled re-render. |
 | `ctx.open(b)` | Open the bookmark in a new tab. Resolves `false` if the browser refused (e.g. `file:` URLs in Firefox). |
 | `ctx.copy(text)`, `ctx.toast(message)` | Copy to the clipboard (resolves `true`/`false`; call it from a click) and show the app's toast. |
+| `ctx.openDetails(bookmark, fromEl)` | Open the bookmark's details card (the one a list row opens); focus goes back to `fromEl` when it closes. |
+| `ctx.addressLink(bookmark, className)`, `ctx.copyButton(bookmark)` | The bookmark's shortened address as a link that opens it (full address on hover), and a small icon that copies the full address. Both keep their clicks from reaching your card. |
 
 ## Rules
 

@@ -207,7 +207,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `updateExpandToggle()` runs in every `rebuildDisplayList`) · "Refresh previews" at the far end,
   which wipes the whole preview cache, so it goes through `confirmClick`.
 - **Files**: PDFs (`.pdf` path or arXiv `/pdf/`) and local files (`file:` URLs) get the automatic tags
-  `pdf` / `local file` from their address (`kindTagsOf()`, memoized per URL). A list-row click goes through `openOrCopy()`: browsers refuse to let add-ons open `file:`
+  `pdf` / `local file` from their address (`kindTagsOf()`, memoized per URL). Clicking an address (`addressLink`) goes through `openOrCopy()`: browsers refuse to let add-ons open `file:`
   URLs (Firefox always; Chrome without "Allow access to file URLs"), so it copies the address and says
   so. Non-web rows say "Local file" + the path (`nonWebLabel` / `localFilePath`) rather than the cached
   "bookmarklet" text.
@@ -238,6 +238,12 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   model's effort levels; a model with none gets "Not adjustable"). `aiHeaders()` sends the picks as
   `X-Packrat-Model` / `X-Packrat-Effort` with every AI task; the server validates them and drops an effort the
   model doesn't take. `recordAiUsage()` adds each answer's `usage` to `aiStats` (total, by model, by task, last).
+  Cost is estimated from `AI_PRICES` (list $/MTok, hand-maintained: the Models API has no prices; **update it when
+  models or prices change**; `aiPrice` matches exact ids or dated snapshots only, unknown → "—"): the Estimated
+  cost tile, a Per request column, and `renderAiProjection()`: average analyze-site tokens (on the picked model if it
+  has any) × that model's price × web bookmarks not analyzed yet. `aiStats.taskModels[task][model]` splits each
+  task by model (newer than the rest: older stats lack it, so `aiTaskCost()` scales the split's average to all the
+  task's requests); the Task table shows indented `.ai-subrow`s per model under a task that used several.
 - **API key** (`openAiKeyDialog`, `#ai-key-dialog`, a native `<dialog>`): asked for on first use, not at install. An AI
   task answering `{ error: { code: "no_api_key" | "bad_api_key" } }` (`helperTaskError`, `needsApiKey`) opens the box,
   and the task runs again once a key is saved. Save sends `{ type: "set-key", key }` to the launcher over native
@@ -287,19 +293,24 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   stuttered the scroll); infinite scroll in `PAGE_SIZE` pages (`showMoreIfNearEnd` keeps filling
   tall windows). Card images start via `imageObserver` ~1200px ahead (not `loading="lazy"`,
   which pops in late in Firefox) and appear after `img.decode()`. The detail sheet is an
-  in-panel overlay (Esc / backdrop closes).
+  in-panel overlay (Esc / backdrop closes). A card with recipe data opens that sheet; one without opens the
+  bookmark's details card (`ctx.openDetails`). Only the card's foot (`ctx.addressLink` + `ctx.copyButton`) opens
+  the original page; the grid's click handler ignores clicks on `a, button`.
 - **Local helper** (`server/`, optional): `detectLocalHelper()` probes `HELPER_URL/v1/health` when
   Insights opens (throttled by `HELPER_PROBE_MS`); features are gated on its `tasks` list
   (`helperHasTask`) and stay hidden when it's not running, except that once it has answered here
-  (`helperSeen`, `bmgallery::helper::seen`; saved AI results count too) those spots show **Start helper**
-  instead. `startHelper()` requests the optional `nativeMessaging` permission (first thing in the click:
+  (`helperSeen`, `bmgallery::helper::seen`; saved AI results count too) the Insights banner shows **Start helper**
+  left of ⚙ (`#helper-toggle-btn`, `renderHelperToggle`, in `.insights-tools`, which never wraps), the card's
+  "Analyze with AI" spot shows Start helper, and "Describe my bookmarks" starts it, then describes. No "isn't
+  running" text: starting/stopping is a spinner on the button (`setButtonLabel`); a failure shows in the
+  card's status line (banner: a toast). `startHelper()` (resolves true once it answers) requests the optional `nativeMessaging` permission (first thing in the click:
   Firefox refuses after an await), then `sendNativeMessage(HELPER_HOST, { type: "start" })`. The host is
   `server/launcher/host.js`, registered per browser by `npm run helper:launcher` (`install.js`, macOS/Linux;
   Chrome needs exact IDs, so it derives the unpacked one from the `dist/chrome` path); it starts the
   server detached with `BG_IDLE_MINUTES=30` (`middleware/idle.js`) and logs to `server/helper.log`.
-  Its stdout is the message pipe, so never `console.log` there. `#ai-stop-btn` (`stopHelper`, Insights only)
-  POSTs the `shutdown` task (`tasks/shutdown.js`: answers, then exits) and shows only when the helper lists
-  that task. "Your collection, described"
+  Its stdout is the message pipe, so never `console.log` there. The same banner button reads Stop helper while
+  it runs (`stopHelper`): it POSTs the `shutdown` task (`tasks/shutdown.js`: answers, then exits) and shows only
+  when the helper lists that task. "Your collection, described"
   (`#ai-card`) POSTs `collectTagSummary()` (aggregate tag/domain counts only, never
   URLs or titles) to `/v1/tasks/describe-collection` **only on button press**, never automatically.
   The result is saved under `bmgallery::helper::describe` and rendered with `textContent`. Server:
@@ -319,14 +330,19 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   wrote title-restating points when only told). The prompt tells it to tag what a site is *for* (a tax portal:
   taxes, government), never page mechanics (login, authentication, cookies): it tagged a cookie wall
   "authentication".
-- **Bookmark card** (`#bm-card-overlay`, `openBookmarkCard`): a list row's click still opens the
-  site; the ? icon (`.row-info`, first in the row's `.row-actions` group: ? / re-fetch / remove, made by
-  `rowActionButton()` from the `ROW_ICONS` outlines; shown on row hover or keyboard focus — `:has(:focus-visible)`,
-  not `:focus-within`, since closing the card refocuses ? and they'd stick after a mouse click — always on touch screens, and
-  keeping its space while hidden so titles don't re-wrap) opens a details
-  dialog (image, description, folder, dates, status, tags, AI analysis). A fetch completing
+- **Bookmark card** (`#bm-card-overlay`, `openBookmarkCard`): clicking a list row (or Enter/Space on it: rows are
+  `tabIndex = 0`, and focus returns to the row on close) opens a details dialog (image, description, folder, dates,
+  status, tags, AI analysis). Only the row's address opens the site: `.row-meta` = site name · `addressLink()` (shortened
+  by `shortAddress`, full address as its title) · `copyAddressButton()` (shown on row hover/focus). Both stop their
+  clicks from reaching the row. The row's `.row-actions` (re-fetch / remove, made by `rowActionButton()` from the
+  `ROW_ICONS` outlines) show on row hover or keyboard focus — `:focus-visible` / `:has(:focus-visible)`, not
+  `:focus-within`, since closing the card refocuses the row and they'd stick after a mouse click — always on touch
+  screens, keeping their space while hidden so titles don't re-wrap. Re-fetch icons are always blue (`--refresh`, the
+  data-viz blue) and remove icons always red (`--error`), everywhere. A fetch completing
   for the shown bookmark re-renders the card. Its re-fetch and remove icons (`#bm-card-tools`, made with
-  `rowActionButton`) work like the row's; re-fetch spins (`.is-busy`) while queued or loading.
+  `rowActionButton`, left of × in the pinned `.bm-card-top`; remove is red) work like the row's; re-fetch spins
+  (`.is-busy`) while queued or loading. No "Open site" button: the Address fact is the same `addressLink` + `copyAddressButton` (a tick for 1.5 s). The title is clamped to 10 lines in CSS and gets a full-text tooltip only when it's cut off. "Analyze with AI" sits
+  beside the "AI analysis" heading, so that section shows whenever the button or a result does.
 - **Tags** (Packrat's own; extensions can't read or set Firefox tags; they replaced categories): `tagsOf(b)` =
   automatic tags (`autoTagsOf`: the page type via `TYPE_TAGS`, "Other" → none, plus `kindTagsOf`) then added
   ones (`addedTags`, typed in the card or from the AI). Added tags and hidden automatic ones are stored per URL

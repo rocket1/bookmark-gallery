@@ -416,7 +416,7 @@ async function loadStorage() {
   folderRemap = stored[FOLDER_REMAP_KEY] || {};
   helperResult = stored[HELPER_RESULT_KEY] || null;
   const savedAi = stored[AI_STATS_KEY];
-  if (savedAi && savedAi.total && savedAi.models && savedAi.tasks) aiStats = savedAi;
+  if (savedAi && savedAi.total && savedAi.models && savedAi.tasks) aiStats = { taskModels: {}, ...savedAi }; // taskModels is newer
   const savedNet = stored[NET_STATS_KEY];
   if (savedNet && savedNet.kinds && savedNet.results && savedNet.days && savedNet.hosts) netStats = savedNet;
   // Saved AI results also mean this person has run the helper (before the "seen" flag existed).
@@ -1678,12 +1678,16 @@ function buildRowElement(bookmark, index) {
   if (status === "loading" || status === "pending") titleText.classList.add("skeleton");
   titleEl.append(titleText);
 
+  // Site name, then the (shortened) address: the only part of the row that opens the page.
+  // A copy icon follows it while the row is hovered.
   const metaEl = document.createElement("p");
   metaEl.className = "row-meta";
-  if (record && record.status === "ok" && record.ogSiteName) {
-    metaEl.textContent = `${record.ogSiteName} · ${hostname}`;
-  } else if (hostname) {
-    metaEl.textContent = hostname;
+  const linkable = isHttp || /^file:/i.test(bookmark.url);
+  if (record && record.status === "ok" && record.ogSiteName && hostname) {
+    metaEl.append(chartEl("span", "row-site", `${record.ogSiteName} · `));
+  }
+  if (linkable) {
+    metaEl.append(addressLink(bookmark, "row-url"), copyAddressButton(bookmark.url));
   } else {
     metaEl.textContent = nonWebLabel(bookmark.url);
   }
@@ -1708,7 +1712,7 @@ function buildRowElement(bookmark, index) {
   body.append(titleEl, metaEl, descEl);
 
   // Status (only when it isn't simply loaded) + the icon group, shown while the row is hovered.
-  // The row itself opens the site; ? opens the details card instead.
+  // The row itself opens the details card; only its address opens the site.
   const statusWrap = document.createElement("div");
   statusWrap.className = "row-status";
 
@@ -1731,12 +1735,7 @@ function buildRowElement(bookmark, index) {
 
   const actions = document.createElement("div");
   actions.className = "row-actions";
-  const infoBtn = rowActionButton("info", "Details", () => openBookmarkCard(bookmark, infoBtn));
-  infoBtn.classList.add("row-info"); // closeBookmarkCard() returns focus here
-  infoBtn.setAttribute("aria-haspopup", "dialog");
-  infoBtn.setAttribute("aria-label", `Details for ${titleText.textContent}`);
   actions.append(
-    infoBtn,
     rowActionButton("refresh", "Re-fetch this preview", () => enqueueFetch(bookmark, true)),
     rowActionButton("remove", "Remove this bookmark (can be undone)", () => removeBookmarks([bookmark], "Removed from list")),
   );
@@ -1744,15 +1743,26 @@ function buildRowElement(bookmark, index) {
 
   row.append(thumb, body, statusWrap);
 
-  row.addEventListener("click", () => openOrCopy(bookmark));
+  // The whole row opens the details card (closeBookmarkCard() puts focus back on it). Its links and
+  // buttons stop their clicks from getting here.
+  row.tabIndex = 0;
+  row.setAttribute("aria-haspopup", "dialog");
+  row.addEventListener("click", () => openBookmarkCard(bookmark, row));
+  row.addEventListener("keydown", (e) => {
+    if (e.target === row && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      openBookmarkCard(bookmark, row);
+    }
+  });
 
   return row;
 }
 
 // The row's icons: 24-unit outlines drawn in the text color (styled by .row-action svg).
 const ROW_ICONS = {
-  info: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.75 2.75 0 0 1 5.35.9c0 1.85-2.65 2.35-2.65 4.1"/><path d="M12 17.4h.01"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5"/><path d="M20 3.5v5h-5"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   remove: '<path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.9 12.5h9.2l.9-12.5"/><path d="M10 11v5.5"/><path d="M14 11v5.5"/>',
 };
 const rowIconCache = new Map(); // kind -> parsed <svg>, cloned for each row
@@ -2125,14 +2135,15 @@ function renderBarList(container, rows, { color, format, empty }) {
   }
 }
 
-function renderTable(container, headers, rows) {
+// rowClasses (optional): a class for each row, by index.
+function renderTable(container, headers, rows, rowClasses = []) {
   const table = chartEl("table", "top-table");
   const head = chartEl("tr");
   headers.forEach((h) => head.appendChild(chartEl("th", null, h)));
   table.appendChild(chartEl("thead")).appendChild(head);
   const body = table.appendChild(chartEl("tbody"));
-  for (const cells of rows) {
-    const tr = chartEl("tr");
+  for (const [i, cells] of rows.entries()) {
+    const tr = chartEl("tr", rowClasses[i] || null);
     cells.forEach((c) => tr.appendChild(chartEl("td", null, c)));
     body.appendChild(tr);
   }
@@ -4548,6 +4559,12 @@ function makeViewContext(view) {
     copy: copyText,
     /** Show a short message in the app's toast. */
     toast: (message) => showToast(String(message)),
+    /** Open the bookmark's details card (the one a list row opens). Focus returns to `fromEl` on close. */
+    openDetails: (bookmark, fromEl) => openBookmarkCard(bookmark, fromEl),
+    /** The bookmark's shortened address as a link that opens it (full address on hover). */
+    addressLink: (bookmark, className) => addressLink(bookmark, className),
+    /** A small icon button that copies the bookmark's full address. */
+    copyButton: (bookmark) => copyAddressButton(bookmark.url),
   });
 }
 
@@ -4819,7 +4836,7 @@ const aiCard = document.getElementById("ai-card");
 const aiRunBtn = document.getElementById("ai-run-btn");
 const aiStatus = document.getElementById("ai-status");
 const aiResult = document.getElementById("ai-result");
-const aiStopBtn = document.getElementById("ai-stop-btn");
+const helperToggleBtn = document.getElementById("helper-toggle-btn");
 
 function helperHasTask(name) {
   return Boolean(helperInfo && Array.isArray(helperInfo.tasks) && helperInfo.tasks.includes(name));
@@ -4854,6 +4871,31 @@ function isButtonBusy(button) {
   return button.getAttribute("aria-disabled") === "true";
 }
 
+// A button's label, with a spinner in front while `loading` (starting or stopping the helper).
+// Rebuilt only when it changes, so re-renders don't restart the spin.
+function setButtonLabel(button, label, loading = false) {
+  const key = (loading ? "1" : "0") + label;
+  if (button.dataset.labelKey === key) return;
+  button.dataset.labelKey = key;
+  button.replaceChildren();
+  if (loading) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "btn-spinner");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const arc = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    arc.setAttribute("cx", "8");
+    arc.setAttribute("cy", "8");
+    arc.setAttribute("r", "6");
+    svg.append(arc);
+    button.append(svg);
+  }
+  button.append(label);
+  if (loading) button.setAttribute("aria-busy", "true");
+  else button.removeAttribute("aria-busy");
+}
+
 // "Start helper" asks the launcher (server/launcher, a native messaging host) to start it.
 // nativeMessaging is optional, so the browser only asks people who press that button.
 const LAUNCHER_DECLARED = Boolean(browser.permissions) &&
@@ -4866,6 +4908,7 @@ function canStartHelper() {
 }
 
 function renderHelperViews() {
+  renderHelperToggle();
   renderHelperCard();
   renderAiWidget();
   if (cardBookmark) renderCardAi();
@@ -4897,8 +4940,9 @@ async function detectLocalHelper({ force = false } = {}) {
 
 // Call straight from a click: Firefox only lets an add-on ask for a permission
 // during a user action, so the request has to come before any await.
+// Resolves true once the helper answers.
 async function startHelper() {
-  if (helperStarting) return;
+  if (helperStarting) return false;
   helperStarting = true;
   helperStartError = "";
   try {
@@ -4923,6 +4967,7 @@ async function startHelper() {
     helperStarting = false;
     renderHelperViews();
   }
+  return Boolean(helperInfo);
 }
 
 // Turns the browsers' own errors (Firefox / Chrome wording) into what to do about them.
@@ -4940,10 +4985,25 @@ function launcherErrorText(e) {
   return message;
 }
 
-// The status line beside a "Start helper" button.
+// The status line beside a button that starts the helper: only why starting it failed. The
+// spinner on the button is the "starting" state, and not running needs no words.
 function showStartStatus(el) {
-  el.textContent = helperStarting ? "Starting the helper…" : helperStartError || "Your local helper isn't running.";
-  el.classList.toggle("ai-status-error", !helperStarting && Boolean(helperStartError));
+  el.textContent = helperStarting ? "" : helperStartError;
+  el.classList.toggle("ai-status-error", Boolean(el.textContent));
+}
+
+// Insights banner, left of ⚙: "Start helper" when one that has run here isn't answering (canStartHelper),
+// "Stop helper" when it's running and can be stopped (older helpers have no shutdown task).
+function renderHelperToggle() {
+  const start = !helperInfo;
+  helperToggleBtn.hidden = start ? !canStartHelper() : !helperHasTask("shutdown");
+  if (helperToggleBtn.hidden) return;
+  const loading = start ? helperStarting : helperStopping;
+  setButtonLabel(helperToggleBtn, start ? "Start helper" : "Stop helper", loading);
+  setButtonBusy(helperToggleBtn, loading || (!start && helperBusy));
+  helperToggleBtn.title = start
+    ? "Start the helper on this computer (for the AI features)"
+    : "Stop the helper on this computer";
 }
 
 // Aggregate counts only — no URLs or titles leave the browser. Tags are the
@@ -5031,24 +5091,19 @@ function renderHelperCard() {
   aiResult.hidden = !helperResult;
   if (helperResult) aiResult.textContent = helperResult.text; // model output: text only, never HTML
 
-  if (offerStart) {
+  const label = helperResult ? "Describe again" : "Describe my bookmarks";
+  if (offerStart) { // pressing it starts the helper, then describes (see the click handler)
     setButtonBusy(aiRunBtn, helperStarting);
-    aiRunBtn.textContent = helperStarting ? "Starting…" : "Start helper";
-    aiStopBtn.hidden = true;
+    setButtonLabel(aiRunBtn, label, helperStarting);
     showStartStatus(aiStatus);
     return;
   }
   setButtonBusy(aiRunBtn, helperBusy || helperStopping);
-  aiRunBtn.textContent = helperBusy ? "Thinking…" : helperResult ? "Describe again" : "Describe my bookmarks";
-  aiStopBtn.hidden = !helperHasTask("shutdown"); // older helpers can't be stopped from here
-  aiStopBtn.disabled = helperBusy || helperStopping;
-  aiStopBtn.textContent = helperStopping ? "Stopping…" : "Stop helper";
+  setButtonLabel(aiRunBtn, helperBusy ? "Thinking…" : label);
 
   aiStatus.classList.toggle("ai-status-error", Boolean(helperError));
   if (helperError) {
     aiStatus.textContent = helperError;
-  } else if (helperStopping) {
-    aiStatus.textContent = "Stopping the helper…";
   } else if (helperBusy) {
     aiStatus.textContent = "Asking your local helper…";
   } else if (helperResult) {
@@ -5063,12 +5118,12 @@ function renderHelperCard() {
   }
 }
 
-// Works whoever started it (Start helper or npm run helper). Afterwards the card offers Start helper.
+// Works whoever started it (Start helper or npm run helper). Afterwards the banner offers Start helper.
 async function stopHelper() {
   if (helperStopping || !helperInfo) return;
   helperStopping = true;
   helperError = "";
-  renderHelperCard();
+  renderHelperViews();
   try {
     const res = await trackedFetch("helper", HELPER_URL + "/v1/tasks/shutdown", {
       method: "POST",
@@ -5083,19 +5138,22 @@ async function stopHelper() {
   } catch (e) {
     const message = String(e && e.message ? e.message : e);
     if (NETWORK_ERROR.test(message)) helperInfo = null; // it was already gone
-    else helperError = e && e.name === "TimeoutError" ? "The helper didn't answer." : message;
+    else showToast(`Couldn't stop the helper: ${e && e.name === "TimeoutError" ? "it didn't answer." : message}`);
   } finally {
     helperStopping = false;
     renderHelperViews();
   }
 }
 
-aiRunBtn.addEventListener("click", () => {
+aiRunBtn.addEventListener("click", async () => {
   if (isButtonBusy(aiRunBtn)) return;
-  if (helperInfo) describeCollection();
-  else startHelper();
+  if (helperInfo || (await startHelper())) describeCollection(); // startHelper first: see its comment
 });
-aiStopBtn.addEventListener("click", stopHelper);
+helperToggleBtn.addEventListener("click", async () => {
+  if (isButtonBusy(helperToggleBtn)) return;
+  if (helperInfo) stopHelper();
+  else if (!(await startHelper()) && helperStartError) showToast(helperStartError);
+});
 
 /* ---------- Insights › AI: model, effort and token usage ----------
    The helper's default model and effort come from its .env (BG_MODEL / BG_EFFORT). aiModel /
@@ -5117,15 +5175,95 @@ const aiSettingsNote = document.getElementById("ai-settings-note");
 const aiUsageKpis = document.getElementById("ai-usage-kpis");
 const aiUsageTable = document.getElementById("ai-usage-table");
 const aiUsageLast = document.getElementById("ai-usage-last");
+const aiUsageProjection = document.getElementById("ai-usage-projection");
 const aiUsageReset = document.getElementById("ai-usage-reset");
 
 function emptyUsage() {
   return { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 }
 
+// Anthropic's list prices, US dollars per million tokens (platform.claude.com/docs pricing, as of
+// November 2026). The Models API doesn't report prices, so this goes stale: keep it current when models
+// change. cacheRead where it isn't 10% of input; cache writes are 1.25 × input. Costs shown from it are
+// estimates ("about"), and a model missing here shows "—" rather than a guess.
+const AI_PRICES = {
+  "claude-fable-5-2":  { input: 8,    output: 40,  cacheRead: 0.20 },
+  "claude-mythos-5-2": { input: 8,    output: 40,  cacheRead: 0.20 },
+  "claude-fable-5-1":  { input: 10,   output: 50 },
+  "claude-mythos-5-1": { input: 10,   output: 50 },
+  "claude-fable-5":    { input: 10,   output: 50 },
+  "claude-opus-5-5":   { input: 4,    output: 20,  cacheRead: 0.20 },
+  "claude-opus-5":     { input: 5,    output: 25 },
+  "claude-opus-4-8":   { input: 5,    output: 25 },
+  "claude-opus-4-7":   { input: 5,    output: 25 },
+  "claude-opus-4-6":   { input: 5,    output: 25 },
+  "claude-sonnet-5-5": { input: 2,    output: 10,  cacheRead: 0.10 },
+  "claude-sonnet-5":   { input: 2,    output: 10 },
+  "claude-sonnet-4-6": { input: 3,    output: 15 },
+  "claude-haiku-5-5":  { input: 0.10, output: 0.50 },
+  "claude-haiku-4-5":  { input: 1,    output: 5 },
+};
+
+// The exact id, or a dated snapshot of one ("claude-opus-5-5-20260301"). Nothing looser: an unknown
+// "claude-opus-5-7" must show "—", not Opus 5's price.
+function aiPrice(model) {
+  return AI_PRICES[String(model).replace(/-\d{8}$/, "")] || null;
+}
+
+// Dollars for one usage bucket on one model, or null when the model's price isn't known.
+function aiCost(model, u) {
+  const price = aiPrice(model);
+  if (!price) return null;
+  const cacheRead = price.cacheRead ?? price.input * 0.1;
+  return (u.input * price.input + u.output * price.output + u.cacheRead * cacheRead + u.cacheWrite * price.input * 1.25) / 1e6;
+}
+
+// $12.34 · $0.051 · $0.0038: enough digits that a fraction of a cent still says something.
+function formatUsd(dollars) {
+  if (dollars == null) return "—";
+  if (dollars === 0) return "$0.00";
+  if (dollars >= 1) return "$" + dollars.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (dollars >= 0.01) return "$" + dollars.toFixed(3);
+  return "$" + Number(dollars.toPrecision(2)).toString();
+}
+
+// A task's estimated cost, scaled to all its requests: from its per-model split (taskModels), whose
+// average cost per request stands in for requests counted before the split existed. Without a split,
+// only known when one model ran everything. null when any of it ran on an unpriced model.
+function aiTaskCost(task, u) {
+  const split = Object.entries(aiStats.taskModels[task] || {});
+  let counted = 0;
+  let dollars = 0;
+  for (const [model, mu] of split) {
+    const cost = aiCost(model, mu);
+    if (cost == null) return null;
+    counted += mu.requests;
+    dollars += cost;
+  }
+  if (counted) return (dollars / counted) * u.requests;
+  const models = Object.keys(aiStats.models);
+  return models.length === 1 ? aiCost(models[0], u) : null;
+}
+
+// Total estimated cost across models (stats only keep tokens per model and per task separately,
+// so a task's cost is unknown when it ran on more than one model). unpriced = requests on models
+// missing from AI_PRICES, left out of the total.
+function aiTotalCost() {
+  let dollars = 0;
+  let unpriced = 0;
+  for (const [model, u] of Object.entries(aiStats.models)) {
+    const cost = aiCost(model, u);
+    if (cost == null) unpriced += u.requests;
+    else dollars += cost;
+  }
+  return { dollars, unpriced };
+}
+
 function emptyAiStats() {
-  // total / models[id] / tasks[name]: emptyUsage(); last: the latest request
-  return { since: Date.now(), total: emptyUsage(), models: {}, tasks: {}, last: null };
+  // total / models[id] / tasks[name] / taskModels[name][id]: emptyUsage(); last: the latest request.
+  // taskModels (each task split by model, so tasks can be priced) started later than the rest, so in
+  // stats saved before it, a task's requests can outnumber what its models add up to.
+  return { since: Date.now(), total: emptyUsage(), models: {}, tasks: {}, taskModels: {}, last: null };
 }
 
 // Headers for an AI task: JSON, plus the model and effort picked in Insights › AI, if any.
@@ -5150,6 +5288,8 @@ function recordAiUsage(task, data) {
   add(aiStats.total);
   add(aiStats.models[model] || (aiStats.models[model] = emptyUsage()));
   add(aiStats.tasks[task] || (aiStats.tasks[task] = emptyUsage()));
+  const byModel = aiStats.taskModels[task] || (aiStats.taskModels[task] = {});
+  add(byModel[model] || (byModel[model] = emptyUsage()));
   aiStats.last = { at: Date.now(), task, model, effort: String(data.effort || ""), input: u.input_tokens || 0, output: u.output_tokens || 0 };
   browser.storage.local.set({ [AI_STATS_KEY]: aiStats }).catch(() => {});
   renderAiWidget();
@@ -5234,11 +5374,15 @@ function renderAiWidget() {
     : "Used by “Analyze with AI” and “Describe my bookmarks” from their next request. Higher effort thinks longer and uses more tokens.";
 
   const t = aiStats.total;
+  const { dollars, unpriced } = aiTotalCost();
+  const priced = t.requests - unpriced;
   const tiles = [
     ["AI requests", t.requests.toLocaleString(), `since ${formatDate(aiStats.since)}`],
     ["Input tokens", t.input.toLocaleString(), t.cacheRead ? `+ ${t.cacheRead.toLocaleString()} read from cache` : "sent to Claude"],
     ["Output tokens", t.output.toLocaleString(), "written by Claude (thinking included)"],
-    ["Per request", t.requests ? Math.round((t.input + t.output) / t.requests).toLocaleString() : "—", "tokens on average"],
+    ["Estimated cost", priced ? formatUsd(dollars) : "—", priced
+      ? `about ${formatUsd(dollars / priced)} per request at list prices` + (unpriced ? ` (${plural(unpriced, "request")} on unpriced models left out)` : "")
+      : "no priced models used yet"],
   ];
   aiUsageKpis.replaceChildren(...tiles.map(([label, value, sub]) => {
     const tile = chartEl("div", "kpi");
@@ -5248,16 +5392,58 @@ function renderAiWidget() {
 
   const byModel = chartEl("div");
   const byTask = chartEl("div");
-  const rows = (map, label) => Object.entries(map).sort((a, b) => b[1].requests - a[1].requests)
-    .map(([key, u]) => [label(key), u.requests.toLocaleString(), u.input.toLocaleString(), u.output.toLocaleString()]);
-  renderTable(byModel, ["Model", "Requests", "Input", "Output"], rows(aiStats.models, aiModelName));
-  renderTable(byTask, ["Task", "Requests", "Input", "Output"], rows(aiStats.tasks, (task) => AI_TASK_LABELS[task] || task));
+  // Cost per request is what compares models and tasks; the total is in the tile above.
+  const perRequest = (cost, u) => (cost == null || !u.requests ? "—" : formatUsd(cost / u.requests));
+  const cells = (label, u, cost) => [label, u.requests.toLocaleString(), u.input.toLocaleString(), u.output.toLocaleString(), perRequest(cost, u)];
+  const byRequests = (a, b) => b[1].requests - a[1].requests;
+  renderTable(byModel, ["Model", "Requests", "Input", "Output", "Per request"],
+    Object.entries(aiStats.models).sort(byRequests).map(([model, u]) => cells(aiModelName(model), u, aiCost(model, u))));
+
+  // Each task, then one indented row per model it ran on (when more than one).
+  const taskRows = [];
+  const taskClasses = [];
+  for (const [task, u] of Object.entries(aiStats.tasks).sort(byRequests)) {
+    const split = Object.entries(aiStats.taskModels[task] || {}).sort(byRequests);
+    taskRows.push(cells(AI_TASK_LABELS[task] || task, u, aiTaskCost(task, u)));
+    taskClasses.push("");
+    if (split.length > 1 || (split.length === 1 && split[0][1].requests < u.requests)) {
+      for (const [model, mu] of split) {
+        taskRows.push(cells(aiModelName(model), mu, aiCost(model, mu)));
+        taskClasses.push("ai-subrow");
+      }
+    }
+  }
+  renderTable(byTask, ["Task", "Requests", "Input", "Output", "Per request"], taskRows, taskClasses);
   aiUsageTable.replaceChildren(...(t.requests ? [byModel, byTask] : [chartEl("p", "chart-empty", "No AI requests yet.")]));
+  renderAiProjection();
 
   const last = aiStats.last;
   aiUsageLast.textContent = last
-    ? `Last: ${new Date(last.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${AI_TASK_LABELS[last.task] || last.task} · ${aiModelName(last.model)}${last.effort ? `, ${last.effort} effort` : ""} · ${last.input.toLocaleString()} in, ${last.output.toLocaleString()} out`
+    ? `Last: ${new Date(last.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${AI_TASK_LABELS[last.task] || last.task} · ${aiModelName(last.model)}${last.effort ? `, ${last.effort} effort` : ""} · ${last.input.toLocaleString()} in, ${last.output.toLocaleString()} out` +
+      (aiPrice(last.model) ? ` · about ${formatUsd(aiCost(last.model, { ...emptyUsage(), input: last.input, output: last.output }))}` : "")
     : "";
+}
+
+// "Analyzing the N bookmarks not analyzed yet would cost about $X with <model>": the average
+// analyze-site tokens so far, priced for the model that's picked now. Web pages only, each address once.
+function renderAiProjection() {
+  const model = aiModel || (aiInfo && aiInfo.defaults && aiInfo.defaults.model) || "";
+  // Analyses on the picked model if there are any (models and efforts differ in how much they write).
+  const onModel = (aiStats.taskModels["analyze-site"] || {})[model];
+  const usage = onModel && onModel.requests ? onModel : aiStats.tasks["analyze-site"];
+  const price = model && aiPrice(model);
+  const urls = new Set();
+  for (const b of allBookmarks) {
+    if (isFetchableUrl(b.url) && !siteDescriptions.has(b.url)) urls.add(b.url);
+  }
+  aiUsageProjection.hidden = !(usage && usage.requests && price && urls.size);
+  if (aiUsageProjection.hidden) return;
+  const avg = { input: usage.input / usage.requests, output: usage.output / usage.requests,
+    cacheRead: usage.cacheRead / usage.requests, cacheWrite: usage.cacheWrite / usage.requests };
+  const each = aiCost(model, avg);
+  aiUsageProjection.textContent = `Analyzing the ${plural(urls.size, "bookmark")} not analyzed yet would cost about ` +
+    `${formatUsd(each * urls.size)} with ${aiModelName(model)} (${formatUsd(each)} each, from your average ` +
+    `${onModel && onModel.requests ? `with that model` : "analysis so far"}).`;
 }
 
 aiModelSelect.addEventListener("change", () => {
@@ -5465,7 +5651,7 @@ aiKeyRemoveBtn.addEventListener("click", () => {
    ============================================================ */
 
 let cardBookmark = null;     // bookmark shown in the card, null while closed
-let cardReturnFocus = null;  // the row's "info" button, to give focus back to on close
+let cardReturnFocus = null;  // what opened the card (a list row, a view's card), to give focus back to on close
 const siteAnalyzeBusy = new Set();     // urls with an analyze-site request in flight
 const siteAnalyzeErrors = new Map();   // url -> last error message
 
@@ -5476,7 +5662,6 @@ const bmCardSite = document.getElementById("bm-card-site");
 const bmCardTitle = document.getElementById("bm-card-title");
 const bmCardDesc = document.getElementById("bm-card-desc");
 const bmCardFacts = document.getElementById("bm-card-facts");
-const bmCardOpen = document.getElementById("bm-card-open");
 const bmCardAiBtn = document.getElementById("bm-card-ai-btn");
 const bmCardAiStatus = document.getElementById("bm-card-ai-status");
 const bmCardAi = document.getElementById("bm-card-ai");
@@ -5513,10 +5698,10 @@ function closeBookmarkCard() {
   const url = cardBookmark.url;
   cardBookmark = null;
   bmCardOverlay.hidden = true;
-  // The row may have been rebuilt meanwhile; find its current "info" button.
+  // The row may have been rebuilt meanwhile; find its current element.
   const target = cardReturnFocus && cardReturnFocus.isConnected
     ? cardReturnFocus
-    : visibleRowsEl.querySelector(`.row[data-url="${cssEscape(url)}"] .row-info`);
+    : visibleRowsEl.querySelector(`.row[data-url="${cssEscape(url)}"]`);
   if (target) target.focus();
 }
 
@@ -5548,7 +5733,18 @@ function renderBookmarkCard() {
   }
 
   bmCardSite.textContent = [ok && record.ogSiteName, hostname].filter(Boolean).join(" · ") || nonWebLabel(bookmark.url);
-  bmCardTitle.textContent = (ok && record.ogTitle) || bookmark.title;
+  const title = (ok && record.ogTitle) || bookmark.title;
+  if (bmCardTitle.textContent !== title) {
+    bmCardTitle.textContent = title;
+    bmCardTitle.removeAttribute("title");
+    // Clamped to 10 lines in CSS; only a cut-off title gets the whole of it as a tooltip.
+    // Measured a frame later: on open the card is still hidden while it renders.
+    requestAnimationFrame(() => {
+      if (bmCardTitle.textContent === title && bmCardTitle.scrollHeight > bmCardTitle.clientHeight + 1) {
+        bmCardTitle.title = title;
+      }
+    });
+  }
 
   let desc = "";
   if (ok) desc = record.ogDescription || "";
@@ -5568,8 +5764,8 @@ function renderBookmarkCard() {
     const dt = document.createElement("dt");
     dt.textContent = label;
     const dd = document.createElement("dd");
-    dd.textContent = value;
-    if (label === "Address") dd.className = "bm-card-url";
+    if (label === "Address") dd.append(addressLink(bookmark), copyAddressButton(bookmark.url));
+    else dd.textContent = value;
     return [dt, dd];
   }));
 
@@ -5579,6 +5775,66 @@ function renderBookmarkCard() {
 
   renderCardTags();
   renderCardAi();
+}
+
+// An address short enough for one line: no "https://" or "www.", and long ones cut in the middle
+// so the site and the end of the path both show. The full address is the tooltip.
+const CARD_URL_MAX = 60;
+function shortAddress(url) {
+  const bare = url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+  if (bare.length <= CARD_URL_MAX) return bare;
+  const tail = Math.floor(CARD_URL_MAX / 3);
+  return bare.slice(0, CARD_URL_MAX - tail - 1) + "…" + bare.slice(-tail);
+}
+
+// A bookmark's shortened address as a link (details card, list rows, view plugins): opens the bookmark
+// (openOrCopy, so a local file's address is copied instead). Only web addresses get an href
+// (middle-click, "Copy link"); never a javascript: one. Its clicks never reach the row or card under it.
+function addressLink(bookmark, className = "bm-card-url") {
+  const a = document.createElement("a");
+  a.className = className;
+  a.textContent = shortAddress(bookmark.url);
+  a.title = bookmark.url;
+  if (isFetchableUrl(bookmark.url)) {
+    a.href = bookmark.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  } else {
+    a.tabIndex = 0;
+    a.setAttribute("role", "link");
+    a.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); openOrCopy(bookmark); }
+    });
+  }
+  a.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return; // the browser's own new-tab handling
+    e.preventDefault();
+    openOrCopy(bookmark);
+  });
+  a.addEventListener("keydown", (e) => e.stopPropagation()); // Enter here isn't the row's Enter
+  return a;
+}
+
+// The small copy icon after an address; turns into a tick for a moment once copied.
+function copyAddressButton(url) {
+  const btn = rowActionButton("copy", "Copy the full address", async () => {
+    const copied = await copyText(url);
+    if (!copied) {
+      showToast("Couldn't copy the address.");
+      return;
+    }
+    btn.replaceChildren(rowActionButton("check", "", () => {}).firstChild);
+    btn.title = "Copied";
+    btn.setAttribute("aria-label", "Copied");
+    setTimeout(() => {
+      btn.replaceChildren(rowActionButton("copy", "", () => {}).firstChild);
+      btn.title = "Copy the full address";
+      btn.setAttribute("aria-label", "Copy the full address");
+    }, 1500);
+  });
+  btn.classList.add("copy-address-btn");
+  return btn;
 }
 
 // Automatic tags (page type, kind of file) are drawn quieter than added ones.
@@ -5643,12 +5899,15 @@ function renderCardAi() {
   const offerStart = !running && canStartHelper();
   bmCardAiBtn.hidden = !((running || offerStart) && isFetchableUrl(url));
 
-  bmCardAi.hidden = !result;
+  // The section holds the button too ("AI analysis  [Analyze with AI]"), so it shows when either does.
+  bmCardAi.hidden = !result && bmCardAiBtn.hidden;
+  bmCardAiText.hidden = !result;
   if (result) renderCardAiResult(result);
+  else bmCardAiFacts.hidden = bmCardAiPoints.hidden = true;
 
   if (offerStart) {
     setButtonBusy(bmCardAiBtn, helperStarting);
-    bmCardAiBtn.textContent = helperStarting ? "Starting…" : "Start helper";
+    setButtonLabel(bmCardAiBtn, "Start helper", helperStarting);
     showStartStatus(bmCardAiStatus);
     if (bmCardAiBtn.hidden) { // not a web page: nothing to analyze
       bmCardAiStatus.textContent = "";
@@ -5657,7 +5916,7 @@ function renderCardAi() {
     return;
   }
   setButtonBusy(bmCardAiBtn, busy);
-  bmCardAiBtn.textContent = busy ? "Thinking…" : result ? "Analyze again" : "Analyze with AI";
+  setButtonLabel(bmCardAiBtn, busy ? "Thinking…" : result ? "Analyze again" : "Analyze with AI");
 
   bmCardAiStatus.classList.toggle("ai-status-error", Boolean(error));
   if (error) {
@@ -5719,6 +5978,7 @@ async function analyzeSite(bookmark) {
       at: Date.now(),
     };
     siteDescriptions.set(url, result);
+    renderAiProjection(); // one fewer left to analyze
     browser.storage.local.set({ [SITE_DESC_PREFIX + url]: result }).catch(() => {});
     if (Array.isArray(data.tags)) applySuggestedTags(url, data.tags.filter((t) => typeof t === "string"));
   } catch (e) {
@@ -5743,10 +6003,6 @@ async function analyzeSite(bookmark) {
 
 bmCardClose.addEventListener("click", closeBookmarkCard);
 bmCardOverlay.addEventListener("click", (e) => { if (e.target === bmCardOverlay) closeBookmarkCard(); });
-bmCardOpen.addEventListener("click", () => {
-  if (!cardBookmark) return;
-  browser.tabs.create({ url: cardBookmark.url }).catch((e) => console.warn("Packrat: couldn't open", e));
-});
 bmCardAiBtn.addEventListener("click", () => {
   if (!cardBookmark || isButtonBusy(bmCardAiBtn)) return;
   if (helperInfo) analyzeSite(cardBookmark);

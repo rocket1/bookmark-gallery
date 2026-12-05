@@ -29,6 +29,8 @@
   /* Data-viz colors (read by bookmarks.js): validated against --surface. */
   --chart-count: #3987e5;
   --chart-dead: #d95926;
+  /* Re-fetch icons: the data-viz blue, already checked against --surface in every theme. */
+  --refresh: var(--chart-count);
   --heat-1: #104281; --heat-2: #1c5cab; --heat-3: #2a78d6;
   --heat-4: #5598e7; --heat-5: #86b6ef; --heat-6: #b7d3f6;
   color-scheme: dark;
@@ -887,6 +889,16 @@ body {
   background: var(--surface-hover);
 }
 
+/* A bookmark row opens its details card (its address opens the site). */
+.row:not(.row-header) {
+  cursor: pointer;
+}
+
+.row:not(.row-header):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .row-header {
   height: var(--header-height);
   cursor: pointer;
@@ -1092,17 +1104,57 @@ body {
   box-shadow: 0 24px 70px var(--shadow-lg);
 }
 
-.bm-card-close {
+/* Re-fetch, remove and close, pinned at the top right over the image. */
+.bm-card-top {
   position: sticky;
   top: 12px;
   float: right;
   margin: 12px 12px -48px 0;
   z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bm-card-tools {
+  display: flex;
+  gap: 6px;
+}
+
+.bm-card-top .row-action {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 80%, transparent); /* readable over any image, in every theme */
+  color: var(--text);
+}
+
+.bm-card-top .row-action:hover,
+.bm-card-top .row-action:focus-visible {
+  background: var(--surface-hover);
+}
+
+.bm-card-top .row-action-remove,
+.bm-card-top .row-action-remove:hover {
+  color: var(--error);
+}
+
+.bm-card-top .row-action-refresh,
+.bm-card-top .row-action-refresh:hover {
+  color: var(--refresh);
+}
+
+.bm-card-top .row-action-remove:hover,
+.bm-card-top .row-action-remove:focus-visible {
+  background: color-mix(in srgb, var(--error) 22%, var(--surface));
+}
+
+.bm-card-close {
   width: 36px;
   height: 36px;
   border-radius: 50%;
   border: none;
-  background: rgba(14, 15, 19, 0.75);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
   color: var(--text);
   font-size: 22px;
   line-height: 1;
@@ -1146,9 +1198,15 @@ body {
 
 .bm-card-title {
   margin: 0 0 10px;
-  padding-right: 40px; /* clear the close button when there's no image */
   font-size: 20px;
   line-height: 1.3;
+  /* At most 10 lines; a cut-off title shows in full as its tooltip (renderBookmarkCard). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+  line-clamp: 10;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .bm-card-desc {
@@ -1175,28 +1233,51 @@ body {
   min-width: 0;
 }
 
+/* With no image, the top text clears the three buttons. */
+.bm-card-hero[hidden] + .bm-card-body .bm-card-site,
+.bm-card-hero[hidden] + .bm-card-body .bm-card-title {
+  padding-right: 130px;
+}
+
+/* Shortened in JS (shortAddress); the full address is its tooltip. */
 .bm-card-url {
+  color: var(--accent);
+  text-decoration: none;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
-.bm-card-actions {
+/* Copy icon after the address: smaller than the row icons, on the text's line. */
+.row-action.copy-address-btn {
+  width: 24px;
+  height: 24px;
+  margin: -4px 0 -4px 4px;
+  vertical-align: middle;
+  border-radius: 6px;
+}
+
+.row-action.copy-address-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.bm-card-url:hover,
+.bm-card-url:focus-visible {
+  text-decoration: underline;
+}
+
+/* "AI ANALYSIS" with its button right after it, flush left. */
+.bm-card-ai-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
-.bm-card-actions .chart-sub {
+.bm-card-ai-head .bm-card-section-title {
   margin: 0;
 }
 
-/* Re-fetch and remove, at the end of the card's buttons. */
-.bm-card-tools {
-  display: flex;
-  gap: 2px;
-  margin-left: auto;
-}
-
+/* Spacing goes on what follows the heading row, so with nothing below it the box stays even. */
 .bm-card-ai-status {
   margin: 8px 0 0;
 }
@@ -1239,7 +1320,7 @@ body {
 }
 
 .bm-card-ai-text {
-  margin: 0;
+  margin: 8px 0 0;
   font-size: 14.5px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -1351,13 +1432,56 @@ body {
   border-color: var(--accent);
 }
 
+/* Site name · address link · copy icon (on hover). The link shortens with … so the icon stays visible. */
 .row-meta {
+  display: flex;
+  align-items: center;
+  min-width: 0;
   font-size: 11.5px;
   color: var(--accent);
   margin: 0 0 4px;
   white-space: nowrap;
   overflow: hidden;
+}
+
+.row-site {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: pre; /* keeps the space before the address */
+}
+
+.row-url {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.row-url:hover,
+.row-url:focus-visible {
+  text-decoration: underline;
+}
+
+.row-meta .copy-address-btn {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: -4px 0 -4px 2px;
+  opacity: 0;
+}
+
+.row:hover .row-meta .copy-address-btn,
+.row:focus-visible .row-meta .copy-address-btn,
+.row-meta .copy-address-btn:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .row-meta .copy-address-btn { opacity: 1; }
 }
 
 .row-desc {
@@ -1420,9 +1544,9 @@ body {
   cursor: default;
 }
 
-/* The row's icon group (details, re-fetch, remove): only while the row is hovered, or a
+/* The row's icon group (re-fetch, remove): only while the row is hovered, or a
    keyboard user is on one of its buttons. :focus-visible, not :focus-within: closing the
-   details card puts focus back on ?, and after a mouse click that kept the icons showing
+   details card puts focus back on the row, and after a mouse click that kept the icons showing
    until the next click. It keeps its space while hidden, so titles don't re-wrap on hover. */
 .row-actions {
   display: flex;
@@ -1433,6 +1557,7 @@ body {
 }
 
 .row:hover .row-actions,
+.row:focus-visible .row-actions,
 .row:has(:focus-visible) .row-actions {
   opacity: 1;
 }
@@ -1476,13 +1601,24 @@ body {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-.row-info:hover {
-  color: var(--accent);
-  background: var(--accent-soft);
+/* Always colored, not only on hover: re-fetch blue, remove the red warning color. */
+.row-action-refresh,
+.row-action-refresh:hover,
+.row-action-refresh:focus-visible {
+  color: var(--refresh);
+}
+
+.row-action-refresh:hover {
+  background: color-mix(in srgb, var(--refresh) 15%, transparent);
+}
+
+.row-action-remove,
+.row-action-remove:hover,
+.row-action-remove:focus-visible {
+  color: var(--error);
 }
 
 .row-action-remove:hover {
-  color: var(--error);
   background: color-mix(in srgb, var(--error) 15%, transparent);
 }
 
@@ -1512,6 +1648,7 @@ body {
   position: relative;
   z-index: 3; /* its ⚙ menu opens over the widgets */
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -2064,6 +2201,47 @@ body {
   cursor: grabbing;
 }
 
+/* Start/Stop helper and ⚙, kept on one line at the banner's right end. */
+.insights-tools {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.helper-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 34px; /* same as the ⚙ .icon-btn */
+  padding: 0 12px;
+  border-color: var(--border-strong);
+}
+
+/* Spinner in front of a button's label while the helper starts or stops (setButtonLabel). */
+.btn-spinner {
+  width: 13px;
+  height: 13px;
+  margin-right: 7px;
+  vertical-align: -2px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 24 14; /* an open arc: the circle is ~38 long */
+  animation: spin 0.8s linear infinite;
+}
+
+.btn[aria-busy="true"] {
+  opacity: 0.75; /* busy, but the spinner should read clearly */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-spinner { animation: none; }
+}
+
 /* The ⚙ button and its list of widgets. */
 .insights-settings {
   position: relative;
@@ -2297,6 +2475,24 @@ body {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 12px 28px;
+}
+
+/* Numbers right-aligned; a task's per-model rows indented and quieter. */
+#ai-usage-table .top-table th:not(:first-child),
+#ai-usage-table .top-table td:not(:first-child) {
+  text-align: right;
+}
+
+#ai-usage-table .ai-subrow td {
+  color: var(--text-muted);
+}
+
+#ai-usage-table .ai-subrow td:first-child {
+  padding-left: 18px;
+}
+
+.ai-usage-projection {
+  margin: 12px 0 0;
 }
 
 .ai-usage-foot {

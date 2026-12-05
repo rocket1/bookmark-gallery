@@ -132,16 +132,20 @@
 
     <div class="insights-banner">
       <p id="insights-coverage-label">Checked 0 of 0 bookmarks.</p>
-      <!-- Which widgets show (see "Insights widgets" in bookmarks.js). -->
-      <div id="insights-settings" class="insights-settings">
-        <button id="insights-settings-btn" class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false"
-          aria-controls="insights-settings-menu" title="Choose which insights to show" aria-label="Choose which insights to show">
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1z"/></svg>
-        </button>
-        <div id="insights-settings-menu" class="insights-settings-menu" role="group" aria-label="Insights shown" hidden>
-          <p class="tag-filter-hint">Show these insights. Hover one to drag it by its handle, or close it.</p>
-          <div id="insights-widget-list" class="insights-widget-list"></div>
-          <button id="insights-layout-reset" class="btn btn-ghost btn-small" type="button">Reset layout</button>
+      <!-- Never wraps: Start/Stop helper (renderHelperToggle) and ⚙ stay on one line. -->
+      <div class="insights-tools">
+        <button id="helper-toggle-btn" class="btn helper-toggle-btn" type="button" hidden></button>
+        <!-- Which widgets show (see "Insights widgets" in bookmarks.js). -->
+        <div id="insights-settings" class="insights-settings">
+          <button id="insights-settings-btn" class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false"
+            aria-controls="insights-settings-menu" title="Choose which insights to show" aria-label="Choose which insights to show">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1z"/></svg>
+          </button>
+          <div id="insights-settings-menu" class="insights-settings-menu" role="group" aria-label="Insights shown" hidden>
+            <p class="tag-filter-hint">Show these insights. Hover one to drag it by its handle, or close it.</p>
+            <div id="insights-widget-list" class="insights-widget-list"></div>
+            <button id="insights-layout-reset" class="btn btn-ghost btn-small" type="button">Reset layout</button>
+          </div>
         </div>
       </div>
     </div>
@@ -305,6 +309,7 @@
         </div>
         <div id="ai-usage-kpis" class="ai-usage-kpis"></div>
         <div id="ai-usage-table"></div>
+        <p id="ai-usage-projection" class="chart-sub ai-usage-projection" hidden></p>
         <div class="ai-usage-foot">
           <p id="ai-usage-last" class="chart-sub"></p>
           <button id="ai-usage-reset" class="btn btn-ghost btn-small" title="Start counting again from zero">Reset usage</button>
@@ -319,7 +324,6 @@
         <p id="ai-result" class="ai-result" hidden></p>
         <div class="ai-actions">
           <button id="ai-run-btn" class="btn btn-secondary">Describe my bookmarks</button>
-          <button id="ai-stop-btn" class="btn btn-ghost" hidden>Stop helper</button>
           <span id="ai-status" class="chart-sub" aria-live="polite"></span>
         </div>
       </div>
@@ -511,7 +515,11 @@
   <!-- Bookmark details card (click a row in the Bookmarks list) -->
   <div id="bm-card-overlay" class="bm-card-overlay" hidden>
     <article class="bm-card" role="dialog" aria-modal="true" aria-labelledby="bm-card-title">
-      <button id="bm-card-close" class="bm-card-close" aria-label="Close">×</button>
+      <!-- Re-fetch and remove (rowActionButton in bookmarks.js fills #bm-card-tools), then close. -->
+      <div class="bm-card-top">
+        <span id="bm-card-tools" class="bm-card-tools"></span>
+        <button id="bm-card-close" class="bm-card-close" aria-label="Close">×</button>
+      </div>
       <div id="bm-card-hero" class="bm-card-hero" hidden></div>
       <div class="bm-card-body">
         <p id="bm-card-site" class="bm-card-site"></p>
@@ -519,8 +527,7 @@
         <p id="bm-card-desc" class="bm-card-desc"></p>
         <dl id="bm-card-facts" class="bm-card-facts"></dl>
         <!-- Packrat's own tags (browsers don't let add-ons use the browser's bookmark tags). -->
-        <section class="bm-card-tags" aria-labelledby="bm-card-tags-title">
-          <h3 id="bm-card-tags-title" class="bm-card-section-title">Tags</h3>
+        <section class="bm-card-tags" aria-label="Tags">
           <div class="tag-editor">
             <ul id="bm-card-tag-list" class="tag-chips" hidden></ul>
             <input id="bm-card-tag-input" class="tag-input" type="text" list="tag-options"
@@ -528,15 +535,12 @@
             <datalist id="tag-options"></datalist>
           </div>
         </section>
-        <div class="bm-card-actions">
-          <button id="bm-card-open" class="btn btn-secondary">Open site</button>
-          <button id="bm-card-ai-btn" class="btn" hidden>Analyze with AI</button>
-          <!-- Re-fetch and remove (rowActionButton in bookmarks.js fills these in). -->
-          <span id="bm-card-tools" class="bm-card-tools"></span>
-        </div>
-        <p id="bm-card-ai-status" class="chart-sub bm-card-ai-status" aria-live="polite"></p>
         <section id="bm-card-ai" class="bm-card-ai" hidden>
-          <h3 class="bm-card-section-title">AI analysis</h3>
+          <div class="bm-card-ai-head">
+            <h3 class="bm-card-section-title">AI analysis</h3>
+            <button id="bm-card-ai-btn" class="btn btn-small" hidden>Analyze with AI</button>
+          </div>
+          <p id="bm-card-ai-status" class="chart-sub bm-card-ai-status" aria-live="polite"></p>
           <p id="bm-card-ai-text" class="bm-card-ai-text"></p>
           <dl id="bm-card-ai-facts" class="bm-card-facts bm-card-ai-facts" hidden></dl>
           <ul id="bm-card-ai-points" class="bm-card-ai-points" hidden></ul>
