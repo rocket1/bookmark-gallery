@@ -5782,12 +5782,16 @@ function renderBookmarkCard() {
   if (bmCardTitle.textContent !== title) {
     bmCardTitle.textContent = title;
     bmCardTitle.removeAttribute("title");
-    // Clamped to 10 lines in CSS; only a cut-off title gets the whole of it as a tooltip.
-    // Measured a frame later: on open the card is still hidden while it renders.
+    bmCardTitle.classList.remove("is-long");
+    // Clamped to 3 lines in CSS. Too long at the normal size: one step smaller (.is-long), never more;
+    // still cut off then: the whole title as a tooltip. Measured a frame later: on open the card is
+    // still hidden while it renders.
     requestAnimationFrame(() => {
-      if (bmCardTitle.textContent === title && bmCardTitle.scrollHeight > bmCardTitle.clientHeight + 1) {
-        bmCardTitle.title = title;
-      }
+      if (bmCardTitle.textContent !== title) return;
+      const cutOff = () => bmCardTitle.scrollHeight > bmCardTitle.clientHeight + 1;
+      if (!cutOff()) return;
+      bmCardTitle.classList.add("is-long");
+      if (cutOff()) bmCardTitle.title = title;
     });
   }
 
@@ -5811,7 +5815,7 @@ function renderBookmarkCard() {
     const dd = document.createElement("dd");
     if (label === "Address") {
       dd.className = "bm-card-address";
-      dd.append(addressLink(bookmark), copyAddressButton(bookmark.url));
+      dd.append(addressLink(bookmark), copyAddressButton(bookmark.url)); // icon right after the link's last word
     } else {
       dd.textContent = value;
     }

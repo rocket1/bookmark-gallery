@@ -342,7 +342,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   screens, keeping their space while hidden so titles don't re-wrap. Re-fetch icons are always green (`--refresh`, each
   theme's `--success`) and remove icons always red (`--error`), everywhere. A fetch completing
   for the shown bookmark re-renders the card. Its re-fetch and remove icons (`#bm-card-tools`, made with
-  `rowActionButton`, left of × in the pinned `.bm-card-top`, round on the same scrim so they read over the image) work like the row's; re-fetch spins (`.is-busy`) while queued or loading. No "Open site" button: the Address fact is the same `addressLink` + `copyAddressButton` (a tick for 1.5 s). The title is clamped to 10 lines in CSS and gets a full-text tooltip only when it's cut off. "Analyze with AI" sits
+  `rowActionButton`, left of × in the pinned `.bm-card-top`, round on the same scrim so they read over the image) work like the row's; re-fetch spins (`.is-busy`) while queued or loading. No "Open site" button: the Address fact is the same `addressLink` + `copyAddressButton` (inline, right after the link's last word) (a tick for 1.5 s). The title is clamped to 3 lines in CSS; if it doesn't fit it drops to one smaller size (`.is-long`, 17px vs 20px, never smaller), and only a title still cut off then gets a full-text tooltip. "Analyze with AI" sits
   beside the "AI analysis" heading, so that section shows whenever the button or a result does.
 - **Tags** (Packrat's own; extensions can't read or set Firefox tags; they replaced categories): `tagsOf(b)` =
   automatic tags (`autoTagsOf`: the page type via `TYPE_TAGS`, "Other" → none, plus `kindTagsOf`) then added

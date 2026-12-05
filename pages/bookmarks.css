@@ -1145,17 +1145,12 @@ body {
   gap: 6px;
 }
 
-/* Address line: link and copy icon. */
-.bm-card-address {
-  display: flex;
-  align-items: center;
-  min-width: 0;
+/* Address line: the link, then the copy icon inline right after its last word (it wraps with the text,
+   rather than being pushed to the far edge by a wrapped link). */
+.bm-card-address .copy-address-btn {
+  margin: -4px 0 -4px 4px;
+  vertical-align: middle;
 }
-
-.bm-card-address .bm-card-url {
-  min-width: 0;
-}
-
 
 .bm-card-tools {
   display: flex;
@@ -1236,13 +1231,18 @@ body {
   margin: 0 0 10px;
   font-size: calc(20px * var(--font-scale));
   line-height: 1.3;
-  /* At most 10 lines; a cut-off title shows in full as its tooltip (renderBookmarkCard). */
+  /* At most 3 lines, ending in …. Longer: one size smaller (.is-long); a title cut off even then
+     shows in full as its tooltip (renderBookmarkCard). */
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 10;
-  line-clamp: 10;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+.bm-card-title.is-long {
+  font-size: calc(17px * var(--font-scale));
 }
 
 .bm-card-desc {
