@@ -36,6 +36,12 @@
   font-size: calc(13px * var(--font-scale));
 }
 
+/* "Hide broken" (the checkbox itself is styled by .toolbar-check in bookmarks.css). A card whose thumbnail
+   failed after it was drawn is hidden here; ones whose page check failed are filtered out in videos.js. */
+.video-grid.hide-broken .video-card.is-broken {
+  display: none;
+}
+
 .video-count {
   flex-basis: 100%;
   margin: 0;

@@ -64,7 +64,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   - `bmgallery::tags::<url>` — `{ tags, removed, ai? }`, Packrat's own tags (see "Tags").
   - `bmgallery::netstats` — request counts for Insights › Network use (see there).
   - `bmgallery::aistats` — token usage of the helper's AI tasks (Insights › AI).
-  - Prefs also hold `tagMatch`, `aiModel` / `aiEffort` ("" = the helper's default) and `insightsLayout`
+  - Prefs also hold `tagMatch`, `hideBrokenImages`, `viewPrefs` (`{ <view id>: { name: value } }`, a plugin's
+    `ctx.getPref` / `ctx.setPref`), `aiModel` / `aiEffort` ("" = the helper's default) and `insightsLayout`
     (`{ order, hidden }` widget ids). Entries under
     `bmgallery::labels::` (an unreleased build) are moved over by `loadStorage()`.
   - Old `localStorage` cache entries are migrated once by `migrateLocalStorageCache()`.
@@ -132,15 +133,27 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   grey, blue only on hover), which opens the image itself.
   **Save all images** (`#images-save-btn`, asks for the optional `downloads` permission first thing in the
   click): extensions can only write inside the browser's download folder, so files go to
-  `Downloads/Packrat/Images` (`SAVE_FOLDER`). Each shown, unbroken, not-yet-saved image (`savedImages`,
+  `Downloads/<prefs.imagesSaveFolder>` (default `Packrat/Images`, cleaned by `cleanSaveFolder`; "" = Downloads
+  itself), or with `prefs.imagesSaveAsk` the browser's save dialog for each file (`saveAs: true`, one at a time;
+  Cancel just skips that image, `isUserCanceled`). Both are set in the toolbar's ⚙ (`#images-settings`, the
+  Insights ⚙ popover's classes), which also holds Hide broken; the folder field is disabled while asking. **Chrome only** (`CAN_PICK_FOLDER`):
+  "Choose…" (`showDirectoryPicker`) picks any folder on disk instead; its handle (`pickedSaveDir`) lives in IndexedDB
+  (`packrat-handles`, not JSON so not storage.local) and files are written into it directly (`writeToPickedDir`,
+  "name (1).jpg" on a clash, no downloads permission). Only its name is ever known. `checkPickedDir()` (menu open,
+  load, and with `ask` in the Save click, since Chrome forgets the permission between sessions) sets `pickedDirState`;
+  "missing"/"denied" show the field and hint in red. Downloads/<folder> paths can't be checked and are created anyway,
+  so they're never red. Each shown, unbroken, not-yet-saved image (`savedImages`,
   `bmgallery::savedImages`, by image URL) is fetched here (`saveImageFile`, kind "download" in Network use, streamed
   for progress), then given to `downloads.download` as a blob URL (`conflictAction: "uniquify"`, name from
-  `saveFileName`) and awaited (`downloadFinished`). `SAVE_CONCURRENCY` 2, one per host, grid order. Card overlay
+  `saveFileName`) and awaited (`downloadFinished`). `SAVE_CONCURRENCY` 2 (1 while asking), one per host, grid order. Card overlay
   (`renderSaveOverlay`, `.image-save[data-state]`): Queued for download → progress bar (indeterminate without a
   length) → a tick that fades (`SAVE_DONE_MS`) → nothing; failures show "Couldn't save · <code>". Stop aborts.
   The card's image still loads from the web. Chrome: `SAVE_PERMISSIONS` adds `downloads.ui`, and `setDownloadUi()`
   hides the download bubble only while a run goes (it's profile-wide): off in `startSaving`, on in
   `finishSaveRun`, on `pagehide` and on every load.
+  **Hide broken** (`#images-hide-broken`, `prefs.hideBrokenImages`): ticking re-renders; `placeImageCard` leaves broken
+  ones out (`hiddenBrokenImages`, still counted in the label) so columns stay balanced, and a card that breaks after
+  placement is hidden by CSS (`.hide-broken`) and gives its column height back (`card.layoutSlot`).
 - **"Deleted image" placeholders** are real images hosts serve in place of removed ones.
   Never shown as images; they get a broken-image card instead (code = the status, or "Removed"). Caught via: any HTTP error (`ImageGoneError` — i.redd.it sends a 404 *with* an image
   body, so never fall back to browser decode after an HTTP error); a redirect to a
@@ -235,6 +248,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
 - **Videos view** (`views/videos.js` + `.css`): card grid of anything tagged "video"/"videos" (`ctx.hasTag`, so
   added and removed tags count, like Recipes) plus video-file URLs; fetches
   only the shown cards' pages (for og:image); cards are real `<a target=_blank>` links.
+  "Hide broken" (`ctx.getPref("hideBroken")`): broken = page check failed (filtered out) or thumbnail failed to load
+  (`.is-broken`, hidden by CSS so the grid isn't rebuilt).
 - **Insights extras** (`renderInsightsExtras`, called from `renderInsights`): KPI tiles,
   timeline (per year, or per month if < 2 years span), dead links by year (`isLikelyDead`
   share, years with ≥ 5 checked), failure reasons (`failureReason`), biggest folders (direct
@@ -362,7 +377,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   screens, keeping their space while hidden so titles don't re-wrap. Re-fetch icons are always green (`--refresh`, each
   theme's `--success`) and remove icons always red (`--error`), everywhere. A fetch completing
   for the shown bookmark re-renders the card. Its re-fetch and remove icons (`#bm-card-tools`, made with
-  `rowActionButton`, left of × in the pinned `.bm-card-top`, round on the same scrim so they read over the image) work like the row's; re-fetch spins (`.is-busy`) while queued or loading. No "Open site" button: the Address fact is the same `addressLink` + `copyAddressButton` (inline, right after the link's last word) (a tick for 1.5 s). The title is clamped to 3 lines in CSS; if it doesn't fit it drops to one smaller size (`.is-long`, 17px vs 20px, never smaller), and only a title still cut off then gets a full-text tooltip. "Analyze with AI" sits
+  `rowActionButton`, left of × in the pinned `.bm-card-top`, round on the same scrim so they read over the image) work like the row's; re-fetch spins (`.is-busy`) while queued or loading. No "Open site" button: the Address fact is the same `addressLink` + `copyAddressButton` (one line: a flex row, the link cut with … if needed, the icon right after it, never wrapped) (a tick for 1.5 s). The title is clamped to 3 lines in CSS; if it doesn't fit it drops to one smaller size (`.is-long`, 17px vs 20px, never smaller), and only a title still cut off then gets a full-text tooltip. "Analyze with AI" sits
   beside the "AI analysis" heading, so that section shows whenever the button or a result does.
 - **Tags** (Packrat's own; extensions can't read or set Firefox tags; they replaced categories): `tagsOf(b)` =
   automatic tags (`autoTagsOf`: the page type via `TYPE_TAGS`, "Other" → none, plus `kindTagsOf`) then added

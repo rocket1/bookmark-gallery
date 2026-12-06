@@ -131,7 +131,7 @@ local-only helper check described above, plus Reddit's API if you connect Reddit
 | Storage / unlimited storage | Keep the preview cache on your device. Large collections need more than the default 10 MB (Chrome). |
 | Identity | Open Reddit's sign-in page in a window and receive the result, if you connect Reddit. Not used otherwise. |
 | Native messaging (optional, asked for only if you press **Start helper**) | Ask the optional helper's launcher, a program on your own computer, to start the helper. Not used otherwise. |
-| Downloads (optional, asked for only if you press **Save all images**) | Save the image files shown in the Images tab to your download folder (Packrat/Images). Not used otherwise. |
+| Downloads (optional, asked for only if you press **Save all images**) | Save the image files shown in the Images tab to your download folder (Packrat/Images unless you pick another folder there, or have Packrat ask each time). In Chrome you can instead choose any folder; Packrat then writes the images there itself and doesn't need this permission. Not used otherwise. |
 | Download bar (Chrome only, optional, asked for with Downloads) | Hide Chrome's download bubble while Save all images runs, so it doesn't pop up for every file. It's shown again as soon as saving ends. |
 | Access to all websites | Bookmarks can point at any site, so the extension needs to be allowed to request any of them to read its preview and check whether it still works. |
 

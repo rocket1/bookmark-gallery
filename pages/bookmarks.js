@@ -145,6 +145,10 @@ let filterActive = false;     // search text or tag filter in use
 let rowOffsets = [0];         // rowOffsets[i] = top of displayList[i]; last entry = total height
 let selectedTags = new Set(); // tag filter
 let tagMatch = "all";          // "all": bookmarks need every selected tag; "some": at least one (persisted)
+let hideBrokenImages = false;  // Images tab "Hide broken" checkbox (persisted)
+let imagesSaveFolder = "Packrat/Images"; // Images › Save: folder inside Downloads, "" = Downloads itself (persisted)
+let imagesSaveAsk = false;     // Images › Save: ask where to save each image instead (persisted)
+let viewPrefs = {};            // view plugin id -> { name: value }, via ctx.getPref / ctx.setPref (persisted)
 let aiModel = "";              // model the helper should use ("" = its default); Insights › AI (persisted)
 let aiEffort = "";             // effort level likewise ("" = its default) (persisted)
 let insightsLayout = { order: [], hidden: [] }; // widget ids, by data-widget (persisted)
@@ -214,6 +218,7 @@ const panelInsights = document.getElementById("panel-insights");
 const panelImages = document.getElementById("panel-images");
 const coverageLabel = document.getElementById("insights-coverage-label");
 const imagesCountLabel = document.getElementById("images-count-label");
+const imagesHideBrokenEl = document.getElementById("images-hide-broken");
 const imagesMasonryEl = document.getElementById("images-masonry");
 const imagesEmptyState = document.getElementById("images-empty-state");
 const sortSelectEl = document.getElementById("sort-select");
@@ -406,6 +411,10 @@ async function loadStorage() {
   if (prefs.expandedFolders) expandedFolders = new Set(prefs.expandedFolders);
   sortMode = prefs.sortMode || "default";
   tagMatch = prefs.tagMatch === "some" ? "some" : "all";
+  hideBrokenImages = prefs.hideBrokenImages === true;
+  if (typeof prefs.imagesSaveFolder === "string") imagesSaveFolder = cleanSaveFolder(prefs.imagesSaveFolder);
+  imagesSaveAsk = prefs.imagesSaveAsk === true;
+  viewPrefs = prefs.viewPrefs && typeof prefs.viewPrefs === "object" ? prefs.viewPrefs : {};
   aiModel = typeof prefs.aiModel === "string" ? prefs.aiModel : "";
   aiEffort = typeof prefs.aiEffort === "string" ? prefs.aiEffort : "";
   if (prefs.insightsLayout && Array.isArray(prefs.insightsLayout.order) && Array.isArray(prefs.insightsLayout.hidden)) {
@@ -482,7 +491,7 @@ function clearAllCache() {
 
 function savePrefs() {
   browser.storage.local
-    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, tagMatch, aiModel, aiEffort, insightsLayout, theme, fontSize } })
+    .set({ [PREFS_KEY]: { viewMode, expandedDomains: [...expandedDomains], expandedFolders: [...expandedFolders], sortMode, tagMatch, hideBrokenImages, imagesSaveFolder, imagesSaveAsk, viewPrefs, aiModel, aiEffort, insightsLayout, theme, fontSize } })
     .catch((e) => console.warn("Packrat: could not save preferences", e));
 }
 
@@ -2890,6 +2899,7 @@ let imageColumnWidth = 300;
 const placedImageCards = new Map();  // bookmark url -> card element
 const imageOrder = [];               // { bookmark, src, card } in placement order (≈ reading order): the slideshow
 const pendingImageSrcs = new Map();  // image url -> bookmarks waiting for its probe
+const hiddenBrokenImages = new Set(); // bookmark urls of broken images left out while "Hide broken" is ticked
 let imageBookmarkList = [];          // image bookmarks as of the last full render
 
 function imageColumnCount() {
@@ -2898,6 +2908,8 @@ function imageColumnCount() {
 }
 
 function renderImagesTab() {
+  imagesHideBrokenEl.checked = hideBrokenImages;
+  imagesMasonryEl.classList.toggle("hide-broken", hideBrokenImages);
   const count = imageColumnCount();
   imagesMasonryEl.replaceChildren();
   imageColumns = Array.from({ length: count }, () => {
@@ -2908,6 +2920,7 @@ function renderImagesTab() {
   });
   imageColumnWidth = Math.max(1, (imagesMasonryEl.clientWidth - IMAGE_GAP_PX * (count - 1)) / count);
   placedImageCards.clear();
+  hiddenBrokenImages.clear();
   imageOrder.length = 0;
   pendingImageSrcs.clear();
 
@@ -2918,7 +2931,7 @@ function renderImagesTab() {
 }
 
 function considerImageBookmark(bookmark) {
-  if (placedImageCards.has(bookmark.url)) return;
+  if (placedImageCards.has(bookmark.url) || hiddenBrokenImages.has(bookmark.url)) return;
   const src = imageSrcFor(bookmark);
   if (!src) {
     // A page (e.g. an imgur gallery) needs its og:image found first.
@@ -2959,11 +2972,19 @@ function titleMatchesDims(title, dims) {
 
 // failure: a code (imageFailureCode) for a broken-image card instead of the image.
 function placeImageCard(bookmark, src, dims, failure = "") {
+  if (failure && hideBrokenImages) {
+    // Left out entirely (not just hidden), so the columns stay balanced; still counted in the label.
+    hiddenBrokenImages.add(bookmark.url);
+    return;
+  }
   const shape = failure ? IMAGE_FAILED_SHAPE : dims;
   const column = imageColumns.reduce((a, b) => (b.height < a.height ? b : a));
   const card = buildImageCard(bookmark, src, shape, failure);
   column.el.appendChild(card);
-  column.height += shape.h / shape.w + (IMAGE_CAPTION_PX + IMAGE_GAP_PX) / imageColumnWidth;
+  const height = shape.h / shape.w + (IMAGE_CAPTION_PX + IMAGE_GAP_PX) / imageColumnWidth;
+  column.height += height;
+  // A card that breaks after it was placed is hidden by CSS; its column gives its height back.
+  card.layoutSlot = { column, height };
   placedImageCards.set(bookmark.url, card);
   const entry = { bookmark, src, card };
   imageOrder.push(entry);
@@ -2984,6 +3005,11 @@ function isFailedImageCard(card) {
 
 // Turns a card's frame into the broken-image state, in place (the card keeps its size).
 function showImageFailure(frame, code) {
+  const card = frame.closest(".image-card");
+  if (card && hideBrokenImages && card.layoutSlot) {
+    card.layoutSlot.column.height -= card.layoutSlot.height;
+    card.layoutSlot = null;
+  }
   frame.classList.remove("loaded");
   frame.classList.add("is-error");
   const reason = imageFailureReason(code);
@@ -3176,14 +3202,14 @@ function showLightboxEntry(entry) {
 
 /* ---------- Save all images ----------
    The button above the grid saves every image shown (not broken, not saved before) into
-   Downloads/Packrat/Images: extensions can only write inside the browser's download folder. The
+   Downloads/<imagesSaveFolder> (Packrat/Images unless changed in ⚙), or wherever the person picks when
+   "Ask where to save each image" is on: extensions can only write inside the browser's download folder. The
    optional "downloads" permission is asked for on the first press. Each file is fetched here (so
    its progress shows on its card and it counts in Network use), then handed to downloads.download
    as a blob. Two at a time, one per site, in the grid's order. A card shows "Queued for download",
    then a progress bar, then a tick that fades, then just the image (which still loads from the web). */
 
-const SAVE_FOLDER = "Packrat/Images";
-const SAVE_CONCURRENCY = 2;
+const SAVE_CONCURRENCY = 2;   // 1 while asking where to save, so the browser's dialogs come one at a time
 const SAVE_DONE_MS = 1600;   // how long the tick shows
 let savedImages = {};        // image url -> { at } (persisted)
 const saveState = new Map(); // image url -> { state: "queued" | "saving" | "done" | "error", received, total, code, controller }
@@ -3225,7 +3251,7 @@ function renderSaveButton() {
     imagesSaveBtn.hidden = false;
     imagesSaveBtn.textContent = "Stop saving";
     const left = saveRun.total - saveRun.saved - saveRun.failed;
-    imagesSaveStatus.textContent = `Saving to Downloads/${SAVE_FOLDER}: ${saveRun.saved.toLocaleString()} of ${saveRun.total.toLocaleString()} saved` +
+    imagesSaveStatus.textContent = `Saving${imagesSaveAsk ? "" : ` to ${saveFolderLabel()}`}: ${saveRun.saved.toLocaleString()} of ${saveRun.total.toLocaleString()} saved` +
       (saveRun.failed ? `, ${saveRun.failed.toLocaleString()} couldn't be saved` : "") + (left ? "…" : "");
     return;
   }
@@ -3233,13 +3259,218 @@ function renderSaveButton() {
   const saved = Object.keys(savedImages).length;
   imagesSaveBtn.hidden = !unsaved;
   imagesSaveBtn.textContent = saved ? `Save ${plural(unsaved, "new image")}` : "Save all images";
-  imagesSaveBtn.title = `Save every image shown here to Downloads/${SAVE_FOLDER}`;
-  if (!imagesSaveStatus.dataset.keep) imagesSaveStatus.textContent = saved && !unsaved ? `All shown images are saved in Downloads/${SAVE_FOLDER}.` : "";
+  imagesSaveBtn.title = imagesSaveAsk ? "Save every image shown here, asking where for each one"
+    : `Save every image shown here to ${saveFolderLabel()}`;
+  imagesSaveStatus.textContent = saved && !unsaved ? "All shown images are saved." : "";
 }
+
+// "Hide broken": a re-render leaves broken cards out (or puts them back), keeping the columns balanced.
+imagesHideBrokenEl.addEventListener("change", () => {
+  hideBrokenImages = imagesHideBrokenEl.checked;
+  savePrefs();
+  renderImagesTab();
+});
+
+// ⚙: Hide broken, the save folder, and "Ask where to save each image" (which turns the folder off).
+const imagesSettingsEl = document.getElementById("images-settings");
+const imagesSettingsBtn = document.getElementById("images-settings-btn");
+const imagesSettingsMenu = document.getElementById("images-settings-menu");
+const imagesSaveFolderEl = document.getElementById("images-save-folder");
+const imagesSaveAskEl = document.getElementById("images-save-ask");
+
+const imagesSaveDownloadsEl = document.getElementById("images-save-downloads");
+const imagesSavePickedEl = document.getElementById("images-save-picked");
+const imagesPickedNameEl = document.getElementById("images-picked-name");
+const imagesPickClearBtn = document.getElementById("images-pick-clear");
+const imagesPickFolderBtn = document.getElementById("images-pick-folder");
+const imagesSaveFolderHint = document.getElementById("images-save-folder-hint");
+
+/* Chrome only: "Choose…" picks any folder on disk (showDirectoryPicker) and images are written into it
+   directly, without the downloads API. Browsers never tell an add-on the folder's full path, only its
+   name. The handle can't go in storage.local (it isn't JSON), so it's kept in IndexedDB. Chrome forgets
+   the write permission between sessions: Save asks again (it's a click), and a folder that was moved or
+   deleted shows in red. Firefox has no folder picker; it keeps the Downloads/<folder> field. */
+const CAN_PICK_FOLDER = typeof window.showDirectoryPicker === "function";
+let pickedSaveDir = null;          // FileSystemDirectoryHandle, or null = Downloads/<imagesSaveFolder>
+let pickedDirState = "unknown";    // "ok" | "prompt" (needs asking again) | "missing" | "denied"
+let pickingFolder = false;         // the picker is open: don't close the menu when the window loses focus
+
+function handleStore(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("packrat-handles", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("handles");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction("handles", mode);
+      const request = fn(tx.objectStore("handles"));
+      tx.oncomplete = () => { db.close(); resolve(request.result); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+function storePickedDir(handle) {
+  return handleStore("readwrite", (store) => (handle ? store.put(handle, "imagesSaveDir") : store.delete("imagesSaveDir")))
+    .catch((e) => console.warn("Packrat: couldn't remember the picked folder", e));
+}
+
+const usingPickedDir = () => Boolean(pickedSaveDir) && !imagesSaveAsk;
+
+// Is the picked folder still there and writable? With ask (only from a click), asks Chrome for access again.
+async function checkPickedDir({ ask = false } = {}) {
+  const dir = pickedSaveDir;
+  if (!dir) return;
+  let state;
+  try {
+    let permission = await dir.queryPermission({ mode: "readwrite" });
+    if (permission === "prompt" && ask) permission = await dir.requestPermission({ mode: "readwrite" });
+    if (permission === "granted") {
+      await dir.keys().next(); // throws NotFoundError once the folder is gone
+      state = "ok";
+    } else {
+      state = permission === "denied" ? "denied" : "prompt";
+    }
+  } catch (e) {
+    state = e && e.name === "NotFoundError" ? "missing" : "denied";
+  }
+  if (dir !== pickedSaveDir) return; // changed meanwhile
+  pickedDirState = state;
+  renderImagesSettings();
+  renderSaveButton();
+}
+
+if (CAN_PICK_FOLDER) {
+  handleStore("readonly", (store) => store.get("imagesSaveDir")).then((handle) => {
+    if (!handle || pickedSaveDir) return;
+    pickedSaveDir = handle;
+    checkPickedDir();
+  }, () => {});
+}
+
+function renderImagesSettings() {
+  imagesHideBrokenEl.checked = hideBrokenImages;
+  if (document.activeElement !== imagesSaveFolderEl) imagesSaveFolderEl.value = imagesSaveFolder;
+  imagesSaveAskEl.checked = imagesSaveAsk;
+  imagesSaveFolderEl.disabled = imagesSaveAsk;
+  imagesPickFolderBtn.hidden = !CAN_PICK_FOLDER;
+  imagesPickFolderBtn.disabled = imagesSaveAsk;
+  imagesPickClearBtn.disabled = imagesSaveAsk;
+  imagesSaveDownloadsEl.hidden = Boolean(pickedSaveDir);
+  imagesSavePickedEl.hidden = !pickedSaveDir;
+  imagesSavePickedEl.parentElement.classList.toggle("is-off", imagesSaveAsk);
+  const bad = Boolean(pickedSaveDir) && (pickedDirState === "missing" || pickedDirState === "denied");
+  if (pickedSaveDir) {
+    imagesPickedNameEl.textContent = pickedSaveDir.name;
+    imagesSavePickedEl.title = pickedSaveDir.name;
+  }
+  imagesSavePickedEl.classList.toggle("is-missing", bad);
+  imagesSaveFolderHint.classList.toggle("is-error", bad && !imagesSaveAsk);
+  imagesSaveFolderHint.textContent =
+    imagesSaveAsk ? "The browser will ask where to save each image."
+    : !pickedSaveDir ? (CAN_PICK_FOLDER
+      ? "A folder inside your download folder (it's made if it isn't there yet), or Choose… to pick any folder. Leave it empty to save straight into Downloads."
+      : "A folder inside your download folder (add-ons can't save anywhere else). It's made if it isn't there yet. Leave it empty to save straight into Downloads.")
+    : pickedDirState === "missing" ? "This folder was moved or deleted. Choose it again, or × to save into Downloads."
+    : pickedDirState === "denied" ? "Packrat isn't allowed to save in this folder. Choose it again to allow it."
+    : pickedDirState === "prompt" ? "Chrome will ask you to let Packrat save here when you press Save."
+    : "Images are saved straight into this folder.";
+}
+
+imagesPickFolderBtn.addEventListener("click", async () => {
+  pickingFolder = true;
+  try {
+    const handle = await window.showDirectoryPicker({ id: "packrat-images", mode: "readwrite", startIn: pickedSaveDir || "pictures" });
+    pickedSaveDir = handle;
+    pickedDirState = "ok"; // picking in readwrite mode grants access
+    storePickedDir(handle);
+  } catch (e) {
+    if (!e || e.name !== "AbortError") showToast(`Couldn't use that folder: ${(e && e.message) || e}`);
+  } finally {
+    pickingFolder = false;
+  }
+  renderImagesSettings();
+  renderSaveButton();
+  if (!imagesSettingsMenu.hidden) imagesPickFolderBtn.focus();
+});
+
+imagesPickClearBtn.addEventListener("click", () => {
+  pickedSaveDir = null;
+  pickedDirState = "unknown";
+  storePickedDir(null);
+  renderImagesSettings();
+  renderSaveButton();
+  imagesSaveFolderEl.focus();
+});
+
+function openImagesSettings() {
+  renderImagesSettings();
+  imagesSettingsMenu.hidden = false;
+  imagesSettingsBtn.setAttribute("aria-expanded", "true");
+  imagesHideBrokenEl.focus();
+  checkPickedDir(); // red if it was moved or deleted since
+}
+
+function closeImagesSettings({ refocus = false } = {}) {
+  if (imagesSettingsMenu.hidden) return;
+  commitSaveFolder();
+  imagesSettingsMenu.hidden = true;
+  imagesSettingsBtn.setAttribute("aria-expanded", "false");
+  if (refocus) imagesSettingsBtn.focus();
+}
+
+function commitSaveFolder() {
+  const folder = cleanSaveFolder(imagesSaveFolderEl.value);
+  imagesSaveFolderEl.value = folder;
+  if (folder === imagesSaveFolder) return;
+  imagesSaveFolder = folder;
+  savePrefs();
+  renderSaveButton();
+}
+
+imagesSettingsMenu.tabIndex = -1; // a click on its text keeps focus inside (see the tag menu)
+imagesSettingsBtn.addEventListener("click", () => (imagesSettingsMenu.hidden ? openImagesSettings() : closeImagesSettings()));
+imagesSaveFolderEl.addEventListener("change", commitSaveFolder);
+imagesSaveFolderEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    commitSaveFolder();
+  }
+});
+imagesSaveAskEl.addEventListener("change", () => {
+  imagesSaveAsk = imagesSaveAskEl.checked;
+  renderImagesSettings();
+  savePrefs();
+  renderSaveButton();
+});
+imagesSettingsMenu.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    closeImagesSettings({ refocus: true });
+  }
+});
+imagesSettingsEl.addEventListener("focusout", (e) => {
+  if (pickingFolder || !document.hasFocus()) return; // the folder picker, or another window
+  if (!imagesSettingsEl.contains(e.relatedTarget)) closeImagesSettings();
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!imagesSettingsEl.contains(e.target)) closeImagesSettings();
+});
 
 imagesSaveBtn.addEventListener("click", () => {
   if (saveRun) {
     stopSaving();
+    return;
+  }
+  if (usingPickedDir()) { // no downloads permission needed: files are written into the folder directly
+    checkPickedDir({ ask: true }).then(() => {
+      if (pickedDirState === "ok") startSaving();
+      else {
+        showToast(pickedDirState === "missing" ? `The folder "${pickedSaveDir.name}" was moved or deleted. Choose it again in ⚙.`
+          : `Packrat needs permission to save in "${pickedSaveDir.name}".`);
+      }
+    });
     return;
   }
   // First thing in the click: Firefox only lets an add-on ask during the user's action.
@@ -3253,7 +3484,6 @@ imagesSaveBtn.addEventListener("click", () => {
 function startSaving() {
   const srcs = unsavedImageSrcs();
   if (!srcs.length) return;
-  delete imagesSaveStatus.dataset.keep;
   saveRun = { total: srcs.length, saved: 0, failed: 0 };
   setDownloadUi(false);
   for (const src of srcs) {
@@ -3279,14 +3509,13 @@ function finishSaveRun(prefix = "") {
   const { saved, failed } = saveRun;
   saveRun = null;
   setDownloadUi(true);
-  imagesSaveStatus.dataset.keep = "1"; // the summary stays until the next run
-  imagesSaveStatus.textContent = `${prefix ? prefix + " " : ""}Saved ${plural(saved, "image")} to Downloads/${SAVE_FOLDER}` +
-    (failed ? `; ${failed.toLocaleString()} couldn't be saved.` : ".");
+  showToast(`${prefix ? prefix + " " : ""}Saved ${plural(saved, "image")}${imagesSaveAsk ? "" : ` to ${saveFolderLabel()}`}` +
+    (failed ? `; ${failed.toLocaleString()} couldn't be saved.` : "."));
   renderSaveButton();
 }
 
 function pumpSaves() {
-  while (saveRun && savesActive < SAVE_CONCURRENCY) {
+  while (saveRun && savesActive < (imagesSaveAsk ? 1 : SAVE_CONCURRENCY)) {
     const index = saveQueue.findIndex((src) => !saveHostsActive.get(hostnameOf(src)));
     if (index === -1) break;
     const src = saveQueue.splice(index, 1)[0];
@@ -3330,14 +3559,19 @@ async function saveImageFile(src) {
       }
     }
     net.done("ok", state.received);
-    blobUrl = URL.createObjectURL(new Blob(chunks, { type }));
-    const id = await browser.downloads.download({
-      url: blobUrl,
-      filename: `${SAVE_FOLDER}/${saveFileName(src, type)}`,
-      conflictAction: "uniquify",
-      saveAs: false,
-    });
-    await downloadFinished(id);
+    const blob = new Blob(chunks, { type });
+    if (usingPickedDir()) {
+      await writeToPickedDir(pickedSaveDir, blob, saveFileName(src, type));
+    } else {
+      blobUrl = URL.createObjectURL(blob);
+      const id = await browser.downloads.download({
+        url: blobUrl,
+        filename: [imagesSaveAsk ? "" : imagesSaveFolder, saveFileName(src, type)].filter(Boolean).join("/"),
+        conflictAction: "uniquify",
+        saveAs: imagesSaveAsk,
+      });
+      await downloadFinished(id);
+    }
     savedImages[src] = { at: Date.now() };
     browser.storage.local.set({ [SAVED_IMAGES_KEY]: savedImages }).catch(() => {});
     state.state = "done";
@@ -3350,11 +3584,11 @@ async function saveImageFile(src) {
     }, SAVE_DONE_MS);
   } catch (e) {
     if (!net.finished) net.done(net.outcome || errorOutcome(e, controller.signal), state.received);
-    if (controller.signal.aborted) {
-      saveState.delete(src); // stopped: back to just the image
+    if (controller.signal.aborted || isUserCanceled(e)) {
+      saveState.delete(src); // stopped, or Cancel in the save dialog: back to just the image
     } else {
       state.state = "error";
-      state.code = imageFailureCode(e);
+      state.code = (e && e.saveCode) || imageFailureCode(e);
       if (saveRun) saveRun.failed += 1;
     }
   } finally {
@@ -3363,6 +3597,65 @@ async function saveImageFile(src) {
     updateSaveOverlays(src);
     renderSaveButton();
   }
+}
+
+// Writes into the picked folder, "name (1).jpg" if the name is taken (like the downloads API's "uniquify").
+const reservedSaveNames = new Set(); // names being written right now, so two saves never pick the same one
+async function writeToPickedDir(dir, blob, name) {
+  const dot = name.lastIndexOf(".");
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
+  try {
+    for (let n = 0; n < 1000; n++) {
+      const candidate = n ? `${base} (${n})${ext}` : name;
+      if (reservedSaveNames.has(candidate)) continue;
+      try {
+        await dir.getFileHandle(candidate);
+        continue; // taken
+      } catch (e) {
+        if (!e || e.name !== "NotFoundError" && e.name !== "TypeMismatchError") throw e;
+        if (e.name === "TypeMismatchError") continue; // a folder by that name
+      }
+      if (reservedSaveNames.has(candidate)) continue;
+      reservedSaveNames.add(candidate);
+      try {
+        const file = await dir.getFileHandle(candidate, { create: true });
+        const writable = await file.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        return;
+      } finally {
+        reservedSaveNames.delete(candidate);
+      }
+    }
+    throw new Error("No free file name");
+  } catch (e) {
+    const missing = e && e.name === "NotFoundError";
+    if (missing && dir === pickedSaveDir) {
+      pickedDirState = "missing";
+      renderImagesSettings();
+    }
+    const error = new Error((e && e.message) || String(e));
+    error.saveCode = missing ? "Folder gone" : e && e.name === "NotAllowedError" ? "Not allowed" : "Can't write";
+    throw error;
+  }
+}
+
+// Cancel in the save dialog: Firefox rejects download(), Chrome interrupts the download with USER_CANCELED.
+function isUserCanceled(e) {
+  return /cancel/i.test(String((e && e.message) || e));
+}
+
+// "Packrat/Images" from whatever was typed: relative, no "..", no characters a file system refuses.
+function cleanSaveFolder(text) {
+  return String(text).split(/[\\/]+/)
+    .map((part) => part.replace(/[<>:"|?*\u0000-\u001f]+/g, "_").replace(/^[.\s]+|[.\s]+$/g, ""))
+    .filter(Boolean).join("/").slice(0, 200);
+}
+
+function saveFolderLabel() {
+  if (pickedSaveDir) return `"${pickedSaveDir.name}"`;
+  return imagesSaveFolder ? `Downloads/${imagesSaveFolder}` : "Downloads";
 }
 
 // "Photo 1.JPG" from the address, made safe for a file name, with an extension from the type if it has none.
@@ -3452,11 +3745,12 @@ function onImageProbed(src) {
 }
 
 function updateImagesLabel() {
-  const shown = placedImageCards.size;
-  const failed = imagesMasonryEl.querySelectorAll(".image-frame.is-error").length;
+  const failed = imagesMasonryEl.querySelectorAll(".image-frame.is-error").length + hiddenBrokenImages.size;
+  const shown = placedImageCards.size + hiddenBrokenImages.size;
   const checking = pendingImageSrcs.size > 0 || fetchQueue.some((item) => item.source === "images") ||
     imageBookmarkList.some((b) => (readCache(b.url) || {}).status === "loading");
-  imagesCountLabel.textContent = plural(shown - failed, "image") + (failed ? ` · ${failed.toLocaleString()} couldn't load` : "") +
+  imagesCountLabel.textContent = plural(shown - failed, "image") +
+    (failed ? ` · ${failed.toLocaleString()} couldn't load${hideBrokenImages ? " (hidden)" : ""}` : "") +
     (checking ? " · checking more…" : "");
   imagesEmptyState.hidden = shown > 0 || checking;
   renderSaveButton();
@@ -5060,6 +5354,16 @@ function makeViewContext(view) {
     addressLink: (bookmark, className) => addressLink(bookmark, className),
     /** A small icon button that copies the bookmark's full address. */
     copyButton: (bookmark) => copyAddressButton(bookmark.url),
+    /** A saved setting of this view (kept with Packrat's prefs), or `fallback` if never set. */
+    getPref: (name, fallback) => {
+      const saved = viewPrefs[view.id];
+      return saved && Object.prototype.hasOwnProperty.call(saved, name) ? saved[name] : fallback;
+    },
+    /** Save a setting of this view (JSON-serialisable). */
+    setPref: (name, value) => {
+      viewPrefs[view.id] = { ...viewPrefs[view.id], [name]: value };
+      savePrefs();
+    },
   });
 }
 
@@ -6305,7 +6609,7 @@ function renderBookmarkCard() {
     const dd = document.createElement("dd");
     if (label === "Address") {
       dd.className = "bm-card-address";
-      dd.append(addressLink(bookmark), copyAddressButton(bookmark.url)); // icon right after the link's last word
+      dd.append(addressLink(bookmark), copyAddressButton(bookmark.url)); // one line: icon right after the link
     } else {
       dd.textContent = value;
     }

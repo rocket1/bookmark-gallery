@@ -1145,11 +1145,26 @@ body {
   gap: 6px;
 }
 
-/* Address line: the link, then the copy icon inline right after its last word (it wraps with the text,
-   rather than being pushed to the far edge by a wrapped link). */
+/* Address line: one line, always: the link, then the copy icon right after it. A link too long for the
+   card is cut with "…" (the full address is its tooltip) and the icon never wraps onto a line of its own. */
+.bm-card-address {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bm-card-address .bm-card-url {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
 .bm-card-address .copy-address-btn {
-  margin: -4px 0 -4px 4px;
-  vertical-align: middle;
+  flex: 0 0 auto;
+  margin: -4px 0;
 }
 
 .bm-card-tools {
@@ -2568,6 +2583,31 @@ body {
   margin: 0;
 }
 
+/* "Hide broken" in the Images and Videos toolbars. */
+.toolbar-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(13px * var(--font-scale));
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.toolbar-check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.toolbar-check:hover {
+  color: var(--text);
+}
+
+/* Cards that broke after being placed (the rest are left out by placeImageCard). */
+.images-masonry.hide-broken .image-card:has(.image-frame.is-error) {
+  display: none;
+}
+
 .images-save-status {
   flex: 1 1 auto;
   margin: 0;
@@ -2577,6 +2617,127 @@ body {
 
 #images-save-btn {
   margin-left: auto;
+}
+
+/* ⚙ on the Images toolbar (reuses the Insights ⚙ popover). */
+.images-settings-menu {
+  width: 320px;
+}
+
+.settings-sep {
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--border);
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px;
+}
+
+.settings-field-label {
+  font-size: calc(13px * var(--font-scale));
+  color: var(--text);
+}
+
+.settings-path-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(13px * var(--font-scale));
+  color: var(--text-muted);
+}
+
+.settings-path[hidden] {
+  display: none;
+}
+
+.settings-path-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-path-row:has(input:disabled),
+.settings-path-row.is-off {
+  opacity: 0.5;
+}
+
+/* The folder picked in Chrome: its name (browsers never give add-ons the full path), red once it's gone. */
+.settings-picked {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 4px 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: calc(13px * var(--font-scale));
+}
+
+.settings-picked[hidden] {
+  display: none;
+}
+
+.settings-picked svg {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.settings-picked-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-picked-clear {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: calc(16px * var(--font-scale));
+  line-height: 1;
+  cursor: pointer;
+}
+
+.settings-picked-clear:hover,
+.settings-picked-clear:focus-visible {
+  background: var(--popover-hover);
+  color: var(--text);
+  outline: none;
+}
+
+.settings-picked.is-missing {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.settings-hint.is-error {
+  color: var(--error);
 }
 
 /* "Save all images" on a card: queued, a progress bar, then a tick that fades. Over the image, which shows
