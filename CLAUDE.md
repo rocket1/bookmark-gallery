@@ -2,15 +2,15 @@
 
 A Firefox (MV2) and Chrome (MV3) WebExtension that reads all bookmarks and shows them in a
 full-tab page with tabs: Bookmarks (virtual list, grouping, sorting, search,
-tag filter), Insights (charts + top-10 tables), Images (masonry of image
-bookmarks), view-plugin tabs (currently Recipes), and Clean up (duplicates, broken
-links, restorable trash).
+tag filter), Insights (charts + top-10 tables), Media (an Images masonry and a Videos grid, both
+of which can save their files to disk), view-plugin tabs (currently Recipes), and Clean up
+(duplicates, broken links, restorable trash).
 
 ## Layout
 
 - `manifest.json` — Firefox, MV2; permissions: `bookmarks`, `storage`, `identity`, `<all_urls>`; optional
   `nativeMessaging` (both manifests; only for "Start helper", see "Local helper") and `downloads` (both; only
-  for Images › "Save all images"; Chrome also lists optional `downloads.ui`).
+  for Media's Save buttons; Chrome also lists optional `downloads.ui`).
 - `manifest.chrome.json` — Chrome, MV3 (`host_permissions`, service-worker background,
   `unlimitedStorage` — Chrome caps storage.local at 10 MB otherwise, PNG icons).
 - `scripts/build.mjs` — copies `background.js`, `pages/`, `icons/` + a browser's manifest into
@@ -32,6 +32,8 @@ links, restorable trash).
   script in Firefox and an MV3 service worker in Chrome; finds an open gallery tab with
   `runtime.getContexts` where available (Chrome ignores `tabs.query({url})` without "tabs").
 - `pages/bookmarks.html` / `.css` / `.js` — the whole UI. No build step, no dependencies.
+- `pages/media.js` — the Media page: its tabs, saving images and videos, and the Videos grid (see "Media").
+  `pages/sync.js` — Import & sync. Both are classic scripts after `bookmarks.js` that use its globals.
 - `pages/views/` — view plugins (`recipes.js` + `recipes.css`), loaded by `<script>` tags
   after `bookmarks.js`; `views/README.md` documents the plugin API.
 - `package.json` — `npm start` (web-ext against the real `default-release` profile), plus
@@ -64,9 +66,12 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   - `bmgallery::tags::<url>` — `{ tags, removed, ai? }`, Packrat's own tags (see "Tags").
   - `bmgallery::netstats` — request counts for Insights › Network use (see there).
   - `bmgallery::aistats` — token usage of the helper's AI tasks (Insights › AI).
-  - Prefs also hold `tagMatch`, `hideBrokenImages`, `viewPrefs` (`{ <view id>: { name: value } }`, a plugin's
-    `ctx.getPref` / `ctx.setPref`), `aiModel` / `aiEffort` ("" = the helper's default) and `insightsLayout`
-    (`{ order, hidden }` widget ids). Entries under
+  - `bmgallery::savedImages` / `bmgallery::savedVideos` — what Media's Save saved (image url / video bookmark
+    url → `{ at }`), loaded into `savedMedia.images` / `.videos`.
+  - Prefs also hold `tagMatch`, `hideBrokenImages`, `mediaSaveFolder` / `mediaSaveAsk` / `mediaTab` (see "Media";
+    `imagesSaveFolder` / `imagesSaveAsk` from before videos could be saved are read as those), `viewPrefs`
+    (`{ <view id>: { name: value } }`, a plugin's `ctx.getPref` / `ctx.setPref`), `aiModel` / `aiEffort` ("" = the
+    helper's default) and `insightsLayout` (`{ order, hidden }` widget ids). Entries under
     `bmgallery::labels::` (an unreleased build) are moved over by `loadStorage()`.
   - Old `localStorage` cache entries are migrated once by `migrateLocalStorageCache()`.
 - **Fetch queue** (`enqueueFetch` / `pumpQueue`): max 4 concurrent, max 1 per hostname
@@ -110,9 +115,37 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   menu disabled. While a filter is active only folders with matches are shown, force-opened.
 - **Page type** (`detectCategory`, "category" internally; users never see the word): direct image URL →
   JSON-LD types → `og:type` → domain rules → keyword rules → "Other". Unfetched bookmarks get a
-  URL/domain/title-only guess. Shown only as an automatic tag (`TYPE_TAGS`, see "Tags"); the Images tab,
+  URL/domain/title-only guess. Shown only as an automatic tag (`TYPE_TAGS`, see "Tags"); Media › Images,
   view plugins (`ctx.category`) and Smart cleanup still use it.
-- **Images tab**: bookmarks whose category is "Images"; the image is the URL itself
+- **Media** (menu entry `#tab-btn-media`, `#panel-media`): one page with tabs (`#media-tabs`, `role="tablist"`,
+  arrow keys / Home / End): Images (`#tab-btn-images` → `#panel-images`) and views registered with
+  `placement: "media"` (Videos). Their `tabs` entries share the menu entry as `button` and have their tab as
+  `subButton`; `switchTab()` shows `#panel-media` for them, labels the menu "Media", and remembers the tab in
+  `prefs.mediaTab` (where the menu entry goes back to). `activeTab` is still `images` / `videos`, so queue sources
+  and render checks are unchanged. `pages/media.js` holds the rest:
+  **Saving** (`createSaver(kind)`, one per tab: `candidates()` in grid order, `saveItem()`, `frames(key)` for its
+  overlays, `idleStatus()`): each tab's toolbar gets a status line, a Save button and ⚙ from `mountSaveControls()`
+  (the Insights ⚙ popover's classes): that tab's Hide broken, then the **shared** save location and "Ask where to
+  save each file". Files go to `<location>/Images` and `<location>/Videos` (`MEDIA_KINDS`): `Downloads/<mediaSaveFolder>`
+  (default `Packrat`, cleaned by `cleanSaveFolder`; "" = Downloads itself) through `downloads.download`
+  (`browserDownload`: `conflictAction: "uniquify"`, progress polled from `downloads.search`, Stop cancels); with
+  `mediaSaveAsk` the browser's save dialog per file (`saveAs: true`, one at a time, Cancel skips it,
+  `isUserCanceled`); **Chrome only** (`CAN_PICK_FOLDER`), "Choose…" (`showDirectoryPicker`) picks any folder: its
+  handle (`pickedSaveDir`) lives in IndexedDB (`packrat-handles` › `mediaSaveDir`; not JSON so not storage.local)
+  and files are written into its Images/Videos subfolder directly (`writeToPickedDir`, Blob or a stream piped to
+  disk, "name (1).jpg" on a clash, no downloads permission). Only its name is ever known. `checkPickedDir()` (menu
+  open, load, and with `ask` in the Save click, since Chrome forgets the permission between sessions) sets
+  `pickedDirState`; "missing"/"denied" show the field and hint in red. Downloads/<folder> paths can't be checked
+  and are created anyway, so they're never red. `onSaveClick` asks for the optional `downloads` permission (or the
+  picked folder's) first thing in the click (Firefox refuses after an await); Videos go through `confirmClick`
+  (they can be gigabytes). `SAVE_CONCURRENCY` 2 (1 while asking), one per host. Card overlay (`renderSaveOverlay`,
+  `.media-save[data-state]`): Queued for download → progress bar (indeterminate without a length) → a tick that fades
+  (`SAVE_DONE_MS`) → nothing; failures show "Couldn't save · <code>" with the full reason as its tooltip. Saved keys
+  go in `savedMedia`. Images are fetched here (`fetchForSave`, kind "download" in Network use) and handed over as a
+  Blob. Videos are never held in memory: see "Videos". Chrome: `SAVE_PERMISSIONS` adds `downloads.ui`, and
+  `setDownloadUi()` hides the download bubble only while a run goes (it's profile-wide): off when the first run
+  starts, on when the last ends, on `pagehide` and on every load. A finished run is a toast.
+- **Images tab** (Media › Images): bookmarks whose category is "Images"; the image is the URL itself
   (direct links) or the page's `og:image` (needs a page fetch first). A card is only
   placed once the image's size is known: `probeImageSize` streams the file just far
   enough for `parseImageSize` (PNG/JPEG+EXIF rotation/GIF/BMP/WebP/SVG) and aborts;
@@ -131,27 +164,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   wrapping around; neighbours preloaded; Esc / × / a click on the dark area closes and refocuses the card). A broken
   card opens the details card instead. The caption is the image file's own address (`addressLink` on the image URL,
   grey, blue only on hover), which opens the image itself.
-  **Save all images** (`#images-save-btn`, asks for the optional `downloads` permission first thing in the
-  click): extensions can only write inside the browser's download folder, so files go to
-  `Downloads/<prefs.imagesSaveFolder>` (default `Packrat/Images`, cleaned by `cleanSaveFolder`; "" = Downloads
-  itself), or with `prefs.imagesSaveAsk` the browser's save dialog for each file (`saveAs: true`, one at a time;
-  Cancel just skips that image, `isUserCanceled`). Both are set in the toolbar's ⚙ (`#images-settings`, the
-  Insights ⚙ popover's classes), which also holds Hide broken; the folder field is disabled while asking. **Chrome only** (`CAN_PICK_FOLDER`):
-  "Choose…" (`showDirectoryPicker`) picks any folder on disk instead; its handle (`pickedSaveDir`) lives in IndexedDB
-  (`packrat-handles`, not JSON so not storage.local) and files are written into it directly (`writeToPickedDir`,
-  "name (1).jpg" on a clash, no downloads permission). Only its name is ever known. `checkPickedDir()` (menu open,
-  load, and with `ask` in the Save click, since Chrome forgets the permission between sessions) sets `pickedDirState`;
-  "missing"/"denied" show the field and hint in red. Downloads/<folder> paths can't be checked and are created anyway,
-  so they're never red. Each shown, unbroken, not-yet-saved image (`savedImages`,
-  `bmgallery::savedImages`, by image URL) is fetched here (`saveImageFile`, kind "download" in Network use, streamed
-  for progress), then given to `downloads.download` as a blob URL (`conflictAction: "uniquify"`, name from
-  `saveFileName`) and awaited (`downloadFinished`). `SAVE_CONCURRENCY` 2 (1 while asking), one per host, grid order. Card overlay
-  (`renderSaveOverlay`, `.image-save[data-state]`): Queued for download → progress bar (indeterminate without a
-  length) → a tick that fades (`SAVE_DONE_MS`) → nothing; failures show "Couldn't save · <code>". Stop aborts.
-  The card's image still loads from the web. Chrome: `SAVE_PERMISSIONS` adds `downloads.ui`, and `setDownloadUi()`
-  hides the download bubble only while a run goes (it's profile-wide): off in `startSaving`, on in
-  `finishSaveRun`, on `pagehide` and on every load.
-  **Hide broken** (`#images-hide-broken`, `prefs.hideBrokenImages`): ticking re-renders; `placeImageCard` leaves broken
+  **Hide broken** (in its ⚙, `prefs.hideBrokenImages`): ticking re-renders; `placeImageCard` leaves broken
   ones out (`hiddenBrokenImages`, still counted in the label) so columns stay balanced, and a card that breaks after
   placement is hidden by CSS (`.hide-broken`) and gives its column height back (`card.layoutSlot`).
 - **"Deleted image" placeholders** are real images hosts serve in place of removed ones.
@@ -191,7 +204,9 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   card, the broken list); Clean up lists and trash batches render `CLEANUP_PAGE_SIZE` rows
   at a time; dupe groups and categories are memoized (`dupeGroupsCache`, `categoryMemo`);
   the fetch queue has a `queuedByUrl` index.
-- **Bulk actions** use `confirmClick()` (click twice within 4s) instead of modal dialogs.
+- **Bulk actions** use `confirmClick()` (click twice within 4s) instead of modal dialogs. Re-label those buttons
+  with `setConfirmLabel()` (keeps "Click again" while armed; the new label shows on disarm), never
+  `setButtonLabel()`, which is the helper buttons' spinner label (they once shared a name and the later won).
 - **Duplicates** (`normalizeUrlForDupes`): ignores http/https, `www.`, trailing slash,
   tracking params (`TRACKING_PARAM`), and `#anchors` — but keeps `#/` and `#!/` routes.
   Default keeper (`keeperIdFor`): a copy filed in one of the user's folders
@@ -223,11 +238,11 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
 - **Broken links**: `isLikelyDead()` = HTTP 404/410 or `NetworkError`; others (403/429/5xx,
   timeouts) are listed but never auto-selected.
 - **Header** = logo (home link → `switchTab("list")`), check status, and one menu in `.tab-nav`:
-  `#views-btn` over `#views-list`, which holds Bookmarks (the list, the default) and Images, then
-  view plugins with the default `placement: "menu"` (Videos, Recipes; inserted before `#views-end` in
-  script order), a separator, Insights and Clean up, another separator, and the `#theme-select` row.
-  Every entry is a `.views-item` (`role="menuitemradio"`) that is also its tab's `button` in `tabs`;
-  `switchTab()` sets `aria-checked` and labels `#views-btn` with the showing entry's name.
+  `#views-btn` over `#views-list`, which holds Bookmarks (the list, the default) and Media (see "Media"), then
+  view plugins with the default `placement: "menu"` (Recipes; inserted before `#views-end` in
+  script order), a separator, Insights, Clean up and Import & sync, another separator, and the Theme and Text size rows.
+  Every entry is a `.views-item` (`role="menuitemradio"`) that is also its tab's `button` in `tabs` (Media's for
+  both its tabs); `switchTab()` sets `aria-checked` and labels `#views-btn` with the showing entry's name.
   `headerMenus` + `openMenu`/`closeMenu`/`closeMenus` handle it: arrows/Home/End over items (they skip
   the theme select), Esc, and closing on focus or a click outside (the list is `tabIndex = -1` so
   clicks on its non-focusable parts stay inside). The list is right-aligned to the button and capped
@@ -245,11 +260,30 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   URLs (Firefox always; Chrome without "Allow access to file URLs"), so it copies the address and says
   so. Non-web rows say "Local file" + the path (`nonWebLabel` / `localFilePath`) rather than the cached
   "bookmarklet" text.
-- **Videos view** (`views/videos.js` + `.css`): card grid of anything tagged "video"/"videos" (`ctx.hasTag`, so
+- **Videos** (Media › Videos, in `pages/media.js`, a view registered there with `placement: "media"` so it keeps
+  the view machinery; styles in bookmarks.css): card grid of anything tagged "video"/"videos" (`ctx.hasTag`, so
   added and removed tags count, like Recipes) plus video-file URLs; fetches
-  only the shown cards' pages (for og:image); cards are real `<a target=_blank>` links.
-  "Hide broken" (`ctx.getPref("hideBroken")`): broken = page check failed (filtered out) or thumbnail failed to load
-  (`.is-broken`, hidden by CSS so the grid isn't rebuilt).
+  only the shown cards' pages (for og:image); cards are real `<a target=_blank>` links. One card per bookmark
+  (`videos.cards`, `videoCardFor`), updated in place when its entry changes (a check starting or finishing):
+  rebuilding it restarted the thumbnail's fade-in, so every re-check blinked a loaded card. A new thumbnail
+  address keeps the old image until the new one loads; a loaded card never shimmers again.
+  "Hide broken" (in its ⚙, `ctx.getPref("hideBroken")`): broken = page check failed (filtered out) or thumbnail
+  failed to load (`videos.failedThumbs`, by image address; `.is-broken`, hidden by CSS so the grid isn't rebuilt).
+  `syncChildren` (here and in Recipes) removes leaving cards before ordering the rest; walking past them moved
+  every later card.
+  **Saving** a video depends on what it is. A file (the bookmark is a video file, or its page's og:video /
+  twitter:player:stream is one, found by `extractVideoFile` as `record.views.videos.file`): the browser downloads
+  it (`browserDownload`, so a big file never sits in memory) or it's streamed into the picked folder. One that plays
+  inside a page (YouTube, Vimeo, Reddit…) has no file: the helper downloads it with **yt-dlp** (`saveVideoWithHelper`:
+  `save-video` → poll `video-status` every `VIDEO_POLL_MS` → fetch `file.path` from the helper the same two ways →
+  `video-done`; Stop sends `video-cancel`). Phases on the card: Starting… → Downloading N% (all parts: video and
+  audio are often separate) → Joining video and audio… → Saving N%. Offered only while the helper runs with
+  yt-dlp (`helperSavesVideos`, `helperInfo.media.ytDlp`), or isn't running but can be started (`canStartHelper`):
+  Save then starts it first (`startHelper()` in the click, beside the permission request); if it doesn't start,
+  those videos are left out (`videos.helperFailed`) and the status line says why. A helper without yt-dlp: the
+  status line says to install it. Nobody who has never run the helper sees any of this, and the Videos tab only
+  probes for the helper once it has run here (`helperSeen`). The page check never reads a video/audio file's body
+  (`mediaFileRecord`): it used to download the whole file and time out, so the card showed as broken.
 - **Insights extras** (`renderInsightsExtras`, called from `renderInsights`): KPI tiles,
   timeline (per year, or per month if < 2 years span), dead links by year (`isLikelyDead`
   share, years with ≥ 5 checked), failure reasons (`failureReason`), biggest folders (direct
@@ -302,8 +336,9 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   and trimmed to `NET_MAX_HOSTS` sites / `NET_MAX_DAYS` days.
 - **Network errors differ by browser**: Firefox "NetworkError…", Chrome "Failed to fetch" —
   always test with `NETWORK_ERROR`, never one wording.
-- **View plugins** (`registerView`, exposed as `window.Packrat`): each adds a header tab or a
-  Views-menu entry (`placement`) plus `panel-view-<id>` (inserted before Clean up, via `mountViews()` in `init`)
+- **View plugins** (`registerView`, exposed as `window.Packrat`): each adds a header tab, a
+  Views-menu entry or a Media tab (`placement`: "tab" / "menu" / "media") plus `panel-view-<id>` (inserted before
+  Clean up, or into `#panel-media`, via `mountViews()` in `init`)
   and is appended to `tabs`, which `switchTab()` loops over. The view id doubles as its fetch-queue
   source (`isSourceActive`: runs only while that tab shows). `match(bookmark, ctx)` picks its
   bookmarks; `render(list, ctx)` runs on tab show and throttled (`scheduleViewRender`) after a
@@ -334,7 +369,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   servings and tags are in the sheet). Only the foot (`ctx.addressLink` in blue + `ctx.copyButton`) opens
   the original page; the grid's click handler ignores clicks on `a, button`.
 - **Local helper** (`server/`, optional): `detectLocalHelper()` probes `HELPER_URL/v1/health` when
-  Insights opens (throttled by `HELPER_PROBE_MS`); features are gated on its `tasks` list
+  Insights opens, and Media › Videos once it has run here (throttled by `HELPER_PROBE_MS`); features are gated on its `tasks` list
   (`helperHasTask`) and stay hidden when it's not running, except that once it has answered here
   (`helperSeen`, `bmgallery::helper::seen`; saved AI results count too) the Insights banner shows **Start helper**
   left of ⚙ (`#helper-toggle-btn`, `renderHelperToggle`, in `.insights-tools`, which never wraps), the card's
@@ -351,10 +386,18 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   (`#ai-card`) POSTs `collectTagSummary()` (aggregate tag/domain counts only, never
   URLs or titles) to `/v1/tasks/describe-collection` **only on button press**, never automatically.
   The result is saved under `bmgallery::helper::describe` and rendered with `textContent`. Server:
-  `lib/app.js` is a tiny `use(ctx, next)` middleware chain + `task(name, fn)` router;
+  `lib/app.js` is a tiny `use(ctx, next)` middleware chain + `task(name, fn)` router (+ `get(regex, fn)` for
+  routes that answer themselves, like `GET /v1/files/<token>`);
   `middleware/security.js` must stay first in the chain after the logger (Host + extension-Origin checks, since it spends the
   user's API credits); `middleware/claude.js` puts `ctx.ai.ask()` on the context. Keep
-  `docs/PRIVACY.md` in step if a task sends anything new. `analyze-site` (bookmark card, "Analyze with
+  `docs/PRIVACY.md` in step if a task sends anything new. Video saving (`lib/videos.js` `videoSaver()`,
+  `tasks/videos.js`): `save-video` { url } runs yt-dlp (found on PATH plus Homebrew/pip folders, since the
+  launcher's PATH is bare; `--js-runtimes node:<its own node>` when that yt-dlp knows the option) into
+  `<tmpdir>/packrat-videos/<job>/`, at most 2 at once; `video-status` reports parts/bytes/fraction from the
+  `PACKRAT-*` lines it prints; the finished file is served once by token; `video-done` / `video-cancel` delete it,
+  uncollected ones go after an hour, and the whole folder on start and exit. Health's `media` = `{ ytDlp, ffmpeg }`
+  (checked in the background, `null` until then). `idleShutdown({ busy })` waits for running downloads and the
+  logger skips successful `video-status` polls. `analyze-site` (bookmark card, "Analyze with
   AI", `analyzeSite()`) sends one bookmark's url/title/description, `autoTags` and `typedTags()` as `tags`, plus
   `tagVocabulary()` (top `MAX_TAG_VOCABULARY` added-tag names + counts, no URLs; automatic tags are left
   out because the AI is asked for topics, not page types); the server reads the page (`lib/read-page.js`,

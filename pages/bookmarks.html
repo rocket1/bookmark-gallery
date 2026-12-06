@@ -33,7 +33,7 @@
         </button>
         <div id="views-list" class="views-list" role="menu" hidden>
           <button id="tab-btn-list" class="views-item" role="menuitemradio" aria-checked="true" data-hint="Every bookmark, with search and filters">Bookmarks</button>
-          <button id="tab-btn-images" class="views-item" role="menuitemradio" aria-checked="false" data-hint="Masonry of image bookmarks">Images</button>
+          <button id="tab-btn-media" class="views-item" role="menuitemradio" aria-checked="false" data-hint="Your image and video bookmarks, and saving them">Media</button>
           <!-- View plugins with the default "menu" placement are inserted here, before #views-end, by mountViews(). -->
           <div id="views-end" class="menu-sep" role="separator"></div>
           <button id="tab-btn-insights" class="views-item" role="menuitemradio" aria-checked="false" data-hint="Charts and numbers about your collection">Insights</button>
@@ -345,55 +345,29 @@
     </p>
   </section>
 
-  <!-- ===================== TAB 3: IMAGES ===================== -->
-  <section id="panel-images" class="tab-panel" hidden>
-    <div class="images-toolbar">
-      <p id="images-count-label" class="count-label">0 image bookmarks found.</p>
-      <!-- Saves every image shown to Downloads/<save folder> (see "Save all images" in bookmarks.js). -->
-      <p id="images-save-status" class="images-save-status" aria-live="polite"></p>
-      <button id="images-save-btn" class="btn btn-secondary btn-small" type="button" hidden>Save all images</button>
-      <div id="images-settings" class="insights-settings">
-        <button id="images-settings-btn" class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false"
-          aria-controls="images-settings-menu" title="Image settings" aria-label="Image settings">
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1z"/></svg>
-        </button>
-        <div id="images-settings-menu" class="insights-settings-menu images-settings-menu" role="group" aria-label="Image settings" hidden>
-          <label class="tag-option"><input id="images-hide-broken" type="checkbox"> <span class="tag-option-name">Hide broken images</span></label>
-          <div class="settings-sep" role="separator"></div>
-          <div class="settings-field">
-            <label class="settings-field-label" for="images-save-folder">Save images to</label>
-            <div class="settings-path-row">
-              <!-- A folder inside Downloads (both browsers)… -->
-              <span id="images-save-downloads" class="settings-path">
-                <span class="settings-path-prefix">Downloads/</span>
-                <input id="images-save-folder" class="tag-filter-search settings-path-input" type="text" autocomplete="off"
-                  spellcheck="false" placeholder="Packrat/Images" aria-describedby="images-save-folder-hint">
-              </span>
-              <!-- …or, in Chrome, any folder picked with showDirectoryPicker. -->
-              <span id="images-save-picked" class="settings-picked" hidden>
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-                <span id="images-picked-name" class="settings-picked-name"></span>
-                <button id="images-pick-clear" class="settings-picked-clear" type="button" title="Save into Downloads instead"
-                  aria-label="Stop using this folder and save into Downloads instead">×</button>
-              </span>
-              <button id="images-pick-folder" class="btn btn-ghost btn-small" type="button" hidden>Choose…</button>
-            </div>
-          </div>
-          <p id="images-save-folder-hint" class="tag-filter-hint settings-hint"></p>
-          <label class="tag-option"><input id="images-save-ask" type="checkbox"> <span class="tag-option-name">Ask where to save each image</span></label>
-        </div>
+  <!-- ===================== TAB 3: MEDIA (Images, Videos) ===================== -->
+  <!-- The menu's "Media" entry. Its tabs: Images (below) and views with placement "media" (Videos, media.js),
+       whose panels mountViews() appends here. Each tab's toolbar gets a Save button and ⚙ (mountSaveControls). -->
+  <section id="panel-media" class="tab-panel" hidden>
+    <div id="media-tabs" class="media-tabs" role="tablist" aria-label="Media">
+      <button id="tab-btn-images" class="media-tab" type="button" role="tab" aria-selected="true" aria-controls="panel-images">Images</button>
+    </div>
+
+    <section id="panel-images" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-images" hidden>
+      <div class="images-toolbar">
+        <p id="images-count-label" class="count-label">0 image bookmarks found.</p>
       </div>
-    </div>
 
-    <div id="images-scroll" class="images-scroll">
-      <div id="images-masonry" class="images-masonry"></div>
-    </div>
+      <div id="images-scroll" class="images-scroll">
+        <div id="images-masonry" class="images-masonry"></div>
+      </div>
 
-    <p id="images-empty-state" class="empty-state" hidden>
-      No images to show yet. This tab shows direct image links, known image sites
-      (Imgur, Flickr, Unsplash, etc.), and any bookmark whose Open Graph type is an image —
-      use "Check remaining" in the header to check more bookmarks. Images that can't be loaded are left out.
-    </p>
+      <p id="images-empty-state" class="empty-state" hidden>
+        No images to show yet. This tab shows direct image links, known image sites
+        (Imgur, Flickr, Unsplash, etc.), and any bookmark whose Open Graph type is an image —
+        use "Check remaining" in the header to check more bookmarks. Images that can't be loaded are left out.
+      </p>
+    </section>
   </section>
 
   <!-- ===================== IMPORT & SYNC (pages/sync.js) ===================== -->
@@ -629,8 +603,8 @@
 
   <script src="bookmarks.js"></script>
   <script src="sync.js"></script>
+  <script src="media.js"></script>
   <!-- View plugins: each registers its own tab (see views/README.md). -->
-  <script src="views/videos.js"></script>
   <script src="views/recipes.js"></script>
 </body>
 </html>

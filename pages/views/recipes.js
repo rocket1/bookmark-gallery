@@ -534,15 +534,14 @@
   // costs layout, and doing that to hundreds of cards on each page or
   // re-render is what made scrolling stutter. A new page is just appended.
   function syncChildren(parent, wanted) {
+    // Drop the leaving ones first: walking past one still in place used to insert every card after it in
+    // front of it, which moved (re-inserted) all of them and restarted their loading pulses.
+    const keep = new Set(wanted);
+    for (const child of [...parent.childNodes]) if (!keep.has(child)) child.remove();
     let current = parent.firstChild;
     for (const node of wanted) {
       if (node === current) current = current.nextSibling;
-      else parent.insertBefore(node, current);
-    }
-    while (current) {
-      const next = current.nextSibling;
-      current.remove();
-      current = next;
+      else parent.insertBefore(node, current); // new, or out of order
     }
   }
 

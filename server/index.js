@@ -17,6 +17,8 @@ import { analyzeSite } from "./tasks/analyze-site.js";
 import { aiInfo } from "./tasks/ai-info.js";
 import { reloadKey } from "./tasks/reload-key.js";
 import { shutdown } from "./tasks/shutdown.js";
+import { videoTasks } from "./tasks/videos.js";
+import { videoSaver } from "./lib/videos.js";
 
 // Must match HELPER_URL in pages/bookmarks.js.
 const PORT = Number(process.env.BG_HELPER_PORT) || 41777;
@@ -34,12 +36,17 @@ function quit(reason) {
 const ai = claude({ model: process.env.BG_MODEL || "claude-opus-5-5", effort: process.env.BG_EFFORT || "low" });
 await ai.reloadKey();
 
-// Health also says whether there's an API key (and where from), so Packrat can offer to add one.
-const app = createApp({ version, healthInfo: () => ({ ai: { key: ai.keyStatus() } }) })
-  .use(logger())
+const videos = videoSaver();
+const video = videoTasks(videos);
+
+// Health also says whether there's an API key (and where from), so Packrat can offer to add one, and
+// whether yt-dlp is installed (Media › Videos can save videos that play inside a page with it).
+const app = createApp({ version, healthInfo: () => ({ ai: { key: ai.keyStatus() }, media: videos.toolStatus() }) })
+  .use(logger({ quiet: (ctx) => ctx.path === "/v1/tasks/video-status" }))
   .use(localOnly({ port: PORT, allowedOrigins }))
   .use(idleShutdown({
     minutes: IDLE_MINUTES,
+    busy: videos.busy,
     onIdle: () => quit(`No requests for ${IDLE_MINUTES} minutes, so the helper is quitting.`),
   }))
   .use(jsonBody())
@@ -48,7 +55,12 @@ const app = createApp({ version, healthInfo: () => ({ ai: { key: ai.keyStatus() 
   .task("analyze-site", analyzeSite)
   .task("ai-info", aiInfo)
   .task("reload-key", reloadKey)
-  .task("shutdown", shutdown({ onStop: () => quit("Stopped from Packrat.") }));
+  .task("shutdown", shutdown({ onStop: () => quit("Stopped from Packrat.") }))
+  .task("save-video", video.saveVideo)
+  .task("video-status", video.videoStatus)
+  .task("video-cancel", video.videoCancel)
+  .task("video-done", video.videoDone)
+  .get(/^\/v1\/files\/([\w-]+)$/, video.file);
 
 await app.listen(PORT, HOST);
 console.log(`Packrat helper listening on http://${HOST}:${PORT}`);

@@ -7,25 +7,26 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
 
 1. Create `pages/views/<name>.js` (and optionally `<name>.css`).
 2. Add `<script src="views/<name>.js"></script>` to `pages/bookmarks.html`, after
-   `bookmarks.js`. Views appear in the header's **Views ▾** menu after Bookmarks and Images,
-   in script order (`videos.js`, then `recipes.js`). `placement: "tab"` puts one in the header
-   as a button of its own instead; nothing built-in uses that now.
+   `bookmarks.js`. Views appear in the header's menu after Bookmarks and Media, in script
+   order (`recipes.js` is the only one now). `placement: "tab"` puts one in the header as a
+   button of its own instead, and `placement: "media"` makes it a tab on the Media page beside
+   Images (Media › Videos, registered by `pages/media.js`, is one).
 3. Reload the add-on.
 
 ```js
 "use strict";
 (() => {
   Packrat.registerView({
-    id: "videos",                       // lowercase; also the tab's fetch-queue source
-    label: "Videos",                    // name in the Views menu (or on the tab)
-    title: "Every video bookmark",      // optional one-line description (menu hint / tab tooltip)
-    placement: "menu",                  // optional: "menu" (default) or "tab"
-    stylesheet: "views/videos.css",     // optional, relative to pages/
+    id: "podcasts",                     // lowercase; also the tab's fetch-queue source
+    label: "Podcasts",                  // name in the menu (or on the tab)
+    title: "Every podcast bookmark",    // optional one-line description (menu hint / tab tooltip)
+    placement: "menu",                  // optional: "menu" (default), "tab", or "media"
+    stylesheet: "views/podcasts.css",   // optional, relative to pages/
 
     // Required: which bookmarks belong here. Any attribute works —
     // bookmark.{title,url,folderPath,folderDepth,dateAdded,parentId},
     // ctx.category(b), ctx.hostname(b.url), ctx.record(b), ctx.data(b).
-    match: (bookmark, ctx) => ctx.category(bookmark) === "Video",
+    match: (bookmark, ctx) => ctx.hasTag(bookmark, "podcast", "podcasts"),
 
     // Optional: called once with the tab's empty <section>. Build controls here.
     mount(panel, ctx) { /* … */ },

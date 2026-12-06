@@ -20,6 +20,13 @@ that need it. Nothing runs until you press a button.
   `analyze-site` and `describe-collection` then use the picked model and effort, sent as the
   `X-Packrat-Model` and `X-Packrat-Effort` headers (defaults: `BG_MODEL`, `BG_EFFORT` in
   `.env`), and every AI answer includes its token `usage`, which the extension adds up.
+- **Media › Videos › Save** (`save-video`, `video-status`, `video-cancel`, `video-done`): for videos that
+  play inside a page (YouTube, Vimeo, Reddit, …), which the browser can't download. Sends that one
+  bookmark's address. The helper runs [yt-dlp](https://github.com/yt-dlp/yt-dlp) on it, which downloads
+  the video from the site (without your browser's cookies) into a temporary folder; Packrat then fetches
+  the file from the helper (`GET /v1/files/<token>`) and saves it where you chose, and the helper deletes
+  its copy. Needs yt-dlp installed (below); no API key, no AI. Videos that link straight to a file are
+  saved by the extension itself.
 - **Insights › "Stop helper"** (`shutdown`): sends nothing. The helper answers, then quits,
   however it was started.
 - **The API key** (`reload-key`, and the launcher's `set-key` / `remove-key`): see
@@ -39,6 +46,20 @@ It listens on `http://127.0.0.1:41777` (localhost only). Open the gallery's Insi
 card appears. The extension checks for the helper each time you open Insights, at most every 15s.
 
 Needs Node 22.9+ (for `--env-file-if-exists`).
+
+To save videos that play inside a page, also install yt-dlp, and ffmpeg so it can join a video's
+separate video and audio into one file (without it, yt-dlp picks a single-file format, often lower
+quality):
+
+```sh
+brew install yt-dlp ffmpeg        # or: pipx install yt-dlp
+```
+
+The helper finds them on your `PATH` and in Homebrew's and pip's usual folders (the launcher starts it
+with the browser's bare `PATH`). `/v1/health` reports what it found as `media: { ytDlp, ffmpeg }`, and
+Media › Videos says when yt-dlp is missing. Newer yt-dlp needs a JavaScript runtime for YouTube; the
+helper hands it its own Node. Videos that need a sign-in, or are private or age-restricted, fail
+with "Needs a sign-in".
 
 ## Your API key
 
@@ -103,7 +124,11 @@ unless `.env` sets it.
 | Request | Answer |
 |---|---|
 | `GET /v1/health` | `{ app: "packrat-helper", version, tasks: [...], ai: { key: { source, hint } } }`. The extension's detection probe. `source` is `env`, `keychain`, `keyring`, `file` or `null`; `hint` is the key's last four characters. |
-| `POST /v1/tasks/<name>` (JSON body) | The task's JSON result, or `{ error: { message, code? } }` with a 4xx/5xx status. `code` is `no_api_key` or `bad_api_key` when a key pasted into Packrat would fix it. |
+| `POST /v1/tasks/<name>` (JSON body) | The task's JSON result, or `{ error: { message, code? } }` with a 4xx/5xx status. `code` is `no_api_key` or `bad_api_key` when a key pasted into Packrat would fix it, `no_yt_dlp` when saving a video needs yt-dlp. |
+| `POST /v1/tasks/save-video` `{ url }` | `{ job, state, progress }`. Starts yt-dlp (at most two at once; the rest wait). |
+| `POST /v1/tasks/video-status` `{ job }` | `{ job, state: waiting \| downloading \| processing \| done \| error, progress: { part, parts, received, total, fraction }, file?: { name, size, type, path }, error?: { code, message } }`. |
+| `GET /v1/files/<token>` | The finished video (`file.path` above). |
+| `POST /v1/tasks/video-done` / `video-cancel` `{ job }` | Deletes the helper's copy (and stops yt-dlp). Uncollected files are deleted after an hour, and all of them when the helper starts or quits. |
 
 ```sh
 curl -s localhost:41777/v1/health
@@ -113,7 +138,7 @@ curl -s localhost:41777/v1/tasks/describe-collection -H 'Content-Type: applicati
 
 ## Adding middleware and tasks
 
-`index.js` wires everything up:
+`index.js` wires everything up (abridged):
 
 ```js
 const app = createApp({ version })

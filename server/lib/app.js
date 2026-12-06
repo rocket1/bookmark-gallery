@@ -2,6 +2,7 @@
 //
 //   app.use(async (ctx, next) => { …; await next(); … })   runs on every request, in order
 //   app.task("name", async (input, ctx) => result)          POST /v1/tasks/name → JSON result
+//   app.get(/^\/v1\/files\/(\w+)$/, async (ctx, match) => …)  GET routes that answer themselves (e.g. a file)
 //
 // After the middleware chain, the built-in router answers:
 //   GET  /v1/health        { app, version, tasks: [names], ...healthInfo() }  (the extension's detection probe)
@@ -21,10 +22,11 @@ export class HttpError extends Error {
   }
 }
 
-// `healthInfo()` adds fields to the health answer (e.g. whether there's an API key).
+// `healthInfo()` (may be async) adds fields to the health answer (e.g. whether there's an API key).
 export function createApp({ version = "0.0.0", healthInfo = () => ({}) } = {}) {
   const stack = [];
   const tasks = new Map();
+  const getRoutes = []; // [pattern, handler]
 
   const app = {
     tasks,
@@ -34,6 +36,10 @@ export function createApp({ version = "0.0.0", healthInfo = () => ({}) } = {}) {
     },
     task(name, handler) {
       tasks.set(name, handler);
+      return app;
+    },
+    get(pattern, handler) {
+      getRoutes.push([pattern, handler]);
       return app;
     },
     listen(port, host) {
@@ -48,7 +54,13 @@ export function createApp({ version = "0.0.0", healthInfo = () => ({}) } = {}) {
   async function route(ctx) {
     const { method, path } = ctx;
     if (method === "GET" && path === "/v1/health") {
-      return ctx.send(200, { app: APP_ID, version, tasks: [...tasks.keys()], ...healthInfo() });
+      return ctx.send(200, { app: APP_ID, version, tasks: [...tasks.keys()], ...(await healthInfo()) });
+    }
+    if (method === "GET") {
+      for (const [pattern, handler] of getRoutes) {
+        const m = path.match(pattern);
+        if (m) return handler(ctx, m);
+      }
     }
     const match = path.match(/^\/v1\/tasks\/([\w-]+)$/);
     if (match) {

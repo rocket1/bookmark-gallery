@@ -151,24 +151,30 @@ collection, just possibly slow.
 
 Everything else lives in one menu at the right of the header, whose button shows
 what you're looking at: **Bookmarks** (the list above, the default; clicking the
-logo always comes back here), **Images**, **Videos** and **Recipes**, then
-**Insights** and **Clean up**, then the **Theme** picker. Arrow keys move through
-it, Esc closes it.
+logo always comes back here), **Media** and **Recipes**, then **Insights**,
+**Clean up** and **Import & sync**, then the **Theme** and **Text size** pickers. Arrow
+keys move through it, Esc closes it.
 
 - **Themes**: seven dark (Midnight, Ocean, Forest, Plum, Ember, Mocha, High contrast),
   four light (Daylight, Paper, Mint, Rose), or **Match system** to follow your OS
   setting. Charts recolor with the theme, and the choice is remembered.
 
-- **Videos**: a card grid of bookmarks on video sites (YouTube, Vimeo, Twitch, …),
-  pages that say they're a video, and links straight to video files. Thumbnails come
-  from each page's preview image, read only for the cards you scroll to.
 - **PDFs and local files** have automatic tags, so they're in the tag filter: `pdf` is
   every address ending in `.pdf` (plus arXiv PDF links), and `local file` every bookmark
   to a file or folder on your computer (`file://`). Neither is ever downloaded. Firefox doesn't let
   add-ons open local files, so clicking one copies its address for you to paste into
   the address bar (Chrome opens them if "Allow access to file URLs" is on).
 
-#### Images
+#### Media
+
+Your image and video bookmarks, as two tabs: **Images** and **Videos**. Each has a
+**Save** button that saves the files to your computer, by default into your download
+folder under `Packrat/Images` and `Packrat/Videos`. Its ⚙ changes that folder (one
+setting for both tabs), can have the browser ask where to save each file instead, and
+in Chrome can pick any folder on your disk. ⚙ also has **Hide broken**. Files already
+saved aren't saved again.
+
+##### Images
 
 A masonry (multi-column, variable height) grid of every bookmark detected as
 an image: direct image links (`.jpg`, `.png`, `.gif`, `.webp`, …), known image
@@ -178,9 +184,20 @@ automatic tag `images` on the Bookmarks tab.
 
 Before a card appears, only the first few KB of each image are downloaded to read
 its exact dimensions, so every card goes straight in at its final size, pulses
-while the image loads, and never shifts the layout. Images that are missing,
-aren't really images, or fail to load are simply left out — no broken icons or
-error placeholders. Sizes are cached, so reopening the tab lays out instantly.
+while the image loads, and never shifts the layout. Sizes are cached, so reopening
+the tab lays out instantly. Images that are missing, aren't really images, or fail
+to load show as a broken-image card with the reason (404, Removed, …). Click an
+image for a full-window slideshow (← / → for the others).
+
+##### Videos
+
+A card grid of bookmarks on video sites (YouTube, Vimeo, Twitch, …), pages that say
+they're a video, and links straight to video files. Thumbnails come from each page's
+preview image, read only for the cards you scroll to. **Save** downloads video files
+directly (a link to a file, or a page that names its video file). Videos that play
+inside a page, like YouTube's, have no file to download: those are saved by the
+optional local helper with [yt-dlp](https://github.com/yt-dlp/yt-dlp) installed (see
+[server/README.md](server/README.md)).
 
 #### Recipes (a view plugin)
 
@@ -331,7 +348,7 @@ It isn't part of the store builds; setup is in [server/README.md](server/README.
 
 ## Contributing a view
 
-Views (Videos, Recipes, …) are plugins in `pages/views/`. To add one — articles,
+Views (like Recipes) are plugins in `pages/views/`. To add one — articles,
 podcasts, anything you can pick out by type of page, site, folder or page data —
 follow [pages/views/README.md](pages/views/README.md) and open a pull request.
 Browser stores don't allow extensions to load code from outside the package, so

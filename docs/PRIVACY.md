@@ -54,8 +54,9 @@ This data is not synced or uploaded anywhere. Uninstalling the extension deletes
 
 The extension's source code includes an optional helper program (`server/`) that people who
 build from source can run on their own computer. It isn't part of the store versions. When
-you open Insights, the extension checks whether a helper is running at `127.0.0.1` (this
-computer only). If none is, nothing else happens.
+you open Insights (or Media › Videos, once a helper has run on your computer), the extension
+checks whether a helper is running at `127.0.0.1` (this computer only). If none is, nothing else
+happens.
 
 If one is running and you press **Describe my bookmarks**, the extension sends that helper
 counts of your bookmarks' tags (the automatic ones and the ones you or the helper added, up to
@@ -70,6 +71,13 @@ bookmarks (up to 300, with how many bookmarks have each, but no addresses), so i
 them. The helper then reads that page itself (an anonymous request, like the extension's own
 preview check) and sends the details and the page's text to Anthropic's API, which writes a
 short analysis and picks tags. Nothing is sent until you press the button.
+
+In Media › Videos, **Save** sends the helper the address of each video that plays inside a page
+(YouTube, Vimeo and the like), since the browser can't download those. The helper runs yt-dlp, a
+program you install yourself, which downloads the video from that site without your browser's
+cookies; the extension then copies the file from the helper into the folder you chose, and the
+helper deletes its copy. Nothing goes to Anthropic or the developer, and nothing is sent until you
+press Save.
 
 Once the helper has run, the extension shows a **Start helper** button when it isn't running. If
 you've also installed the helper's launcher (part of the same source code), pressing it starts the
@@ -110,10 +118,13 @@ It only changes your bookmarks when you ask it to: removing duplicates or broken
 links, deleting empty folders, reorganising with Smart cleanup, restoring from
 its trash, or adding items with Import & sync. Every change can be undone.
 
-If you press **Save all images** in the Images tab, it downloads the image files shown
-there from the sites they're on and saves them in your browser's download folder, under
-Packrat/Images. Nothing is sent anywhere else; it remembers which images it saved (their
-addresses) in its local storage so they aren't saved twice.
+If you press **Save** in Media › Images or Media › Videos, it downloads the image or video files
+shown there from the sites they're on and saves them in your browser's download folder, under
+Packrat/Images and Packrat/Videos (or another folder you name there, or wherever you choose each
+time; in Chrome you can also pick any folder). Video files are downloaded by the browser itself,
+like any download you start; videos that play inside a page need the optional helper (above).
+Nothing is sent anywhere else; it remembers which ones it saved (their addresses) in its local
+storage so they aren't saved twice.
 
 ## What is shared
 
@@ -131,8 +142,8 @@ local-only helper check described above, plus Reddit's API if you connect Reddit
 | Storage / unlimited storage | Keep the preview cache on your device. Large collections need more than the default 10 MB (Chrome). |
 | Identity | Open Reddit's sign-in page in a window and receive the result, if you connect Reddit. Not used otherwise. |
 | Native messaging (optional, asked for only if you press **Start helper**) | Ask the optional helper's launcher, a program on your own computer, to start the helper. Not used otherwise. |
-| Downloads (optional, asked for only if you press **Save all images**) | Save the image files shown in the Images tab to your download folder (Packrat/Images unless you pick another folder there, or have Packrat ask each time). In Chrome you can instead choose any folder; Packrat then writes the images there itself and doesn't need this permission. Not used otherwise. |
-| Download bar (Chrome only, optional, asked for with Downloads) | Hide Chrome's download bubble while Save all images runs, so it doesn't pop up for every file. It's shown again as soon as saving ends. |
+| Downloads (optional, asked for only if you press **Save** in Media) | Save the image and video files shown in Media › Images and Media › Videos to your download folder (Packrat/Images and Packrat/Videos unless you pick another folder there, or have Packrat ask each time). In Chrome you can instead choose any folder; Packrat then writes the files there itself and doesn't need this permission. Not used otherwise. |
+| Download bar (Chrome only, optional, asked for with Downloads) | Hide Chrome's download bubble while saving runs, so it doesn't pop up for every file. It's shown again as soon as saving ends. |
 | Access to all websites | Bookmarks can point at any site, so the extension needs to be allowed to request any of them to read its preview and check whether it still works. |
 
 ## Changes and contact

@@ -2566,7 +2566,47 @@ body {
   line-height: 1.5;
 }
 
-/* ---------- Images tab ---------- */
+/* ---------- Media page (Images, Videos) ---------- */
+
+/* Its tabs, above each tab's toolbar. */
+.media-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  padding: 6px 24px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.media-tab {
+  margin-bottom: -1px;
+  padding: 9px 14px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: calc(14px * var(--font-scale));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.media-tab:hover {
+  color: var(--text);
+}
+
+.media-tab[aria-selected="true"] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.media-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+  border-radius: 6px 6px 0 0;
+}
+
+/* ---------- Media › Images ---------- */
 
 .images-toolbar {
   flex: 0 0 auto;
@@ -2583,45 +2623,31 @@ body {
   margin: 0;
 }
 
-/* "Hide broken" in the Images and Videos toolbars. */
-.toolbar-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: calc(13px * var(--font-scale));
-  color: var(--text-muted);
-  cursor: pointer;
-  user-select: none;
-}
-
-.toolbar-check input {
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-.toolbar-check:hover {
-  color: var(--text);
-}
-
 /* Cards that broke after being placed (the rest are left out by placeImageCard). */
 .images-masonry.hide-broken .image-card:has(.image-frame.is-error) {
   display: none;
 }
 
-.images-save-status {
+/* Each Media tab's toolbar ends with: what saving is doing, the Save button, ⚙ (media.js, mountSaveControls). */
+.media-save-status {
   flex: 1 1 auto;
   margin: 0;
   font-size: calc(12.5px * var(--font-scale));
   color: var(--text-muted);
 }
 
-#images-save-btn {
+.media-save-btn {
+  flex: 0 0 auto;
   margin-left: auto;
 }
 
-/* ⚙ on the Images toolbar (reuses the Insights ⚙ popover). */
-.images-settings-menu {
-  width: 320px;
+/* ⚙ (reuses the Insights ⚙ popover). */
+.media-settings-menu {
+  width: 340px;
+}
+
+.settings-path-suffix {
+  flex: 0 0 auto;
 }
 
 .settings-sep {
@@ -2740,12 +2766,12 @@ body {
   color: var(--error);
 }
 
-/* "Save all images" on a card: queued, a progress bar, then a tick that fades. Over the image, which shows
-   through. */
-.image-save {
+/* Save, on an image or video card: queued, a progress bar, then a tick that fades. Over the image, which
+   shows through (and over a video's play button). */
+.media-save {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2757,16 +2783,16 @@ body {
   text-align: center;
 }
 
-.image-save-text {
+.media-save-text {
   font-size: calc(12.5px * var(--font-scale));
   font-weight: 600;
 }
 
-.image-save[data-state="error"] .image-save-text {
+.media-save[data-state="error"] .media-save-text {
   color: var(--error);
 }
 
-.image-save-bar {
+.media-save-bar {
   width: min(160px, 80%);
   height: 5px;
   border-radius: 3px;
@@ -2774,7 +2800,7 @@ body {
   overflow: hidden;
 }
 
-.image-save-fill {
+.media-save-fill {
   width: 0;
   height: 100%;
   border-radius: 3px;
@@ -2782,7 +2808,7 @@ body {
   transition: width 0.15s linear;
 }
 
-.image-save-bar.is-indeterminate .image-save-fill {
+.media-save-bar.is-indeterminate .media-save-fill {
   width: 35%;
   animation: save-slide 1.1s ease-in-out infinite;
 }
@@ -2792,11 +2818,11 @@ body {
   to { transform: translateX(290%); }
 }
 
-.image-save[data-state="done"] {
+.media-save[data-state="done"] {
   animation: save-done 1.6s ease forwards; /* SAVE_DONE_MS */
 }
 
-.image-save[data-state="done"] svg {
+.media-save[data-state="done"] svg {
   width: 40px;
   height: 40px;
   padding: 8px;
@@ -2816,7 +2842,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .image-save-bar.is-indeterminate .image-save-fill { animation: none; width: 100%; opacity: 0.5; }
+  .media-save-bar.is-indeterminate .media-save-fill { animation: none; width: 100%; opacity: 0.5; }
 }
 
 .images-scroll {
@@ -3146,6 +3172,200 @@ body.lightbox-open {
 
 @media (prefers-reduced-motion: reduce) {
   .lightbox-stage:not(.loaded)::after { animation-duration: 2.4s; }
+}
+
+/* ---------- Media › Videos (media.js) ---------- */
+
+#panel-view-videos {
+  position: relative;
+}
+
+.video-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.video-search {
+  flex: 1 1 240px;
+  min-width: 160px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-size: calc(13.5px * var(--font-scale));
+}
+
+.video-select {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-size: calc(13px * var(--font-scale));
+}
+
+/* "Hide broken": a card whose thumbnail failed after it was drawn is hidden here; ones whose page check
+   failed are filtered out in media.js. */
+.video-grid.hide-broken .video-card.is-broken {
+  display: none;
+}
+
+/* On a line of its own under the search box, sort, Save and ⚙. */
+.video-count {
+  order: 1;
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.video-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 40px;
+}
+
+.video-sentinel {
+  height: 1px;
+}
+
+.video-title {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.video-meta {
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+}
+
+.video-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.video-card:hover,
+.video-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: 0 10px 28px var(--shadow);
+  outline: none;
+}
+
+.video-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 35%, var(--surface)), var(--bg));
+}
+
+.video-thumb.is-loading {
+  animation: shimmer 1.3s ease-in-out var(--shimmer-delay, 0s) infinite;
+}
+
+.video-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.3s ease, transform 0.4s ease;
+}
+
+.video-thumb.has-image img {
+  opacity: 1;
+}
+
+.video-card:hover .video-thumb img {
+  transform: scale(1.04);
+}
+
+/* Play button: centred, on top of the thumbnail. */
+.video-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  display: grid;
+  place-items: center;
+  padding-left: 3px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tooltip-bg) 72%, transparent);
+  color: var(--text);
+  font-size: calc(17px * var(--font-scale));
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.video-card:hover .video-play,
+.video-card:focus-visible .video-play {
+  background: var(--accent);
+  color: var(--on-accent);
+  transform: scale(1.08);
+}
+
+.video-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 14px;
+  min-width: 0;
+}
+
+.video-site {
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.video-card .video-title {
+  font-size: calc(15px * var(--font-scale));
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (max-width: 560px) {
+  .video-toolbar,
+  .video-scroll {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
 }
 
 /* ---------- Clean up tab ---------- */

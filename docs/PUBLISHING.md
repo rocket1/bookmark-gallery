@@ -43,8 +43,8 @@ once uploaded to AMO — never change it after the first submission.
 > collections of 30,000+ bookmarks.
 >
 > **Views** — the same collection, shown for what it is:
-> • Images — a masonry wall of every image you've saved.
-> • Videos — your saved videos as thumbnail cards.
+> • Media — a masonry wall of every image you've saved, and your saved videos as thumbnail
+>   cards. Save them all to your computer in one go.
 > • Recipes — your saved recipes as recipe cards with photo, time, rating and
 >   servings; open one for the ingredients and step-by-step method.
 > Saved PDFs and files on your computer are one click away in the tag filter.
@@ -117,11 +117,11 @@ the sites' own favicons):
 - **identity** — Only for the optional "Connect Reddit" feature: opens Reddit's own sign-in
   page with `identity.launchWebAuthFlow` and receives the OAuth result, so the user never
   types a Reddit password into the extension.
-- **downloads** (optional, requested at runtime) — Only for "Save all images" in the Images tab:
-  saves the image files the user's image bookmarks point to into their download folder
-  (Packrat/Images). Requested when the user first presses that button; nothing else uses it.
+- **downloads** (optional, requested at runtime) — Only for the Save buttons in Media › Images and
+  Media › Videos: saves the image and video files the user's bookmarks point to into their download
+  folder (Packrat/Images, Packrat/Videos). Requested when the user first presses one; nothing else uses it.
 - **downloads.ui** (Chrome only, optional, requested with downloads) — Hides Chrome's download
-  bubble while "Save all images" runs (`downloads.setUiOptions`), so it doesn't open for every
+  bubble while saving runs (`downloads.setUiOptions`), so it doesn't open for every
   file; it's turned back on when the run ends, is stopped, or the page closes.
 - **nativeMessaging** (optional, requested at runtime) — Only for the optional local helper:
   the extension asks the user's own launcher program (`server/launcher/` in the repository, which
