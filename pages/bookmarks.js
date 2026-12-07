@@ -13,6 +13,7 @@ const SUPPORTS_SEPARATORS = IS_FIREFOX;
 let ROW_HEIGHT = 116;        // bookmark rows; set by applyFontSize() from FONT_SIZES (= --row-height in CSS)
 let HEADER_HEIGHT = 58;      // domain/folder header rows; likewise (= --header-height)
 const FOLDER_INDENT_PX = 22; // per nesting level in the Folders view
+const ROW_THUMB_PX = 68;     // a list row's preview image (.row-thumb in CSS)
 const BUFFER_ROWS = 6;       // extra rows rendered above/below viewport
 const MAX_CONCURRENT_FETCHES = 4;
 const FETCH_TIMEOUT_MS = 8000;
@@ -638,8 +639,21 @@ function hostnameOf(url) {
   }
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+// Waits ms, or rejects as soon as `signal` aborts (a list row that scrolls away mid-wait gives its
+// fetch slot back at once).
+function sleep(ms, signal = null) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) return reject(new Error("Cancelled"));
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("Cancelled"));
+    };
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function enqueueFetch(bookmark, force = false, source = "list") {
@@ -793,12 +807,25 @@ function writeLoadingMarker(url) {
   ogCache.set(url, previous ? { url, status: "loading", previous } : { url, status: "loading" });
 }
 
-async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
+// `attempt` counts 429 retries; `retried` is set on the one extra try after an answer that may clear
+// up by itself (see RETRY_STATUSES).
+async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null, retried = false) {
   if (cancelSignal && cancelSignal.aborted) throw new Error("Cancelled");
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  // The second try waits longer: a site that missed the first limit is often just slow, or waking up.
+  const timeoutMs = retried ? FETCH_TIMEOUT_MS * 2 : FETCH_TIMEOUT_MS;
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   const onCancel = () => controller.abort();
   if (cancelSignal) cancelSignal.addEventListener("abort", onCancel);
+  const tryAgain = async (wait) => {
+    clearTimeout(timeoutId);
+    await sleep(wait, cancelSignal);
+    return fetchOpenGraphData(bookmark, attempt, cancelSignal, true);
+  };
 
   const isRedditPost = REDDIT_POST_URL.test(bookmark.url);
   const fetchUrl = isRedditPost
@@ -815,12 +842,18 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
     if (response.status === 429 && attempt <= 2) {
       net.done("rateLimited");
       clearTimeout(timeoutId);
-      await sleep(attempt * 2000); // back off 2s, then 4s, before retrying
-      return fetchOpenGraphData(bookmark, attempt + 1, cancelSignal);
+      response.body?.cancel().catch(() => {});
+      await sleep(attempt * 2000, cancelSignal); // back off 2s, then 4s, before retrying
+      return fetchOpenGraphData(bookmark, attempt + 1, cancelSignal, retried);
     }
 
     if (!response.ok) {
       net.done(statusOutcome(response.status));
+      const wait = retried ? -1 : retryDelay(response);
+      if (wait >= 0) {
+        response.body?.cancel().catch(() => {});
+        return await tryAgain(wait);
+      }
       throw new Error(`HTTP ${response.status}`);
     }
 
@@ -889,12 +922,47 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
       fetchedAt: Date.now(),
     };
   } catch (e) {
-    net.done(errorOutcome(e, cancelSignal)); // no-op if the answer was already counted
-    throw e;
+    const cancelled = Boolean(cancelSignal && cancelSignal.aborted);
+    const error = timedOut && !cancelled ? timeoutError() : e;
+    net.done(errorOutcome(error, cancelSignal)); // no-op if the answer was already counted
+    if (timedOut && !cancelled && !retried) return tryAgain(0);
+    throw error;
   } finally {
     clearTimeout(timeoutId);
     if (cancelSignal) cancelSignal.removeEventListener("abort", onCancel);
   }
+}
+
+// Answers worth one more try: the server, or something in front of it, was briefly unwell (timeouts
+// get one too). Not 404/410/401/403 (trying again changes nothing), a network error (offline, a dead
+// domain, a refused connection) or a bot check. 429 has its own two backed-off retries.
+const RETRY_STATUSES = new Set([408, 425, 500, 502, 503, 504, 520, 522, 524]);
+const RETRY_DELAY_MS = 2000;
+const RETRY_AFTER_MAX_MS = 10000; // a site asking for a longer wait (Retry-After) isn't retried
+
+// How long to wait before trying `response`'s address again, or -1 if it isn't worth it.
+function retryDelay(response) {
+  if (!RETRY_STATUSES.has(response.status)) return -1;
+  const seconds = Number(response.headers.get("retry-after")); // NaN for the date form: use the default
+  if (!(seconds > 0)) return RETRY_DELAY_MS;
+  return seconds * 1000 > RETRY_AFTER_MAX_MS ? -1 : Math.max(RETRY_DELAY_MS, seconds * 1000);
+}
+
+// What a page check that ran out of time records ("Timed out", not the abort's own wording, which
+// differs by browser and reads like something went wrong in Packrat).
+function timeoutError() {
+  const error = new Error("Timed out");
+  error.name = "TimeoutError";
+  return error;
+}
+
+// The short code a failed page check shows beside "Failed" in the list and "Broken" in the details
+// card: the HTTP status, Timeout, Network error or Bot check ("" when it's none of those).
+function pageFailureCode(record) {
+  const error = (record && record.error) || "";
+  if (/bot check/i.test(error)) return "Bot check";
+  const code = imageFailureCode(error);
+  return code === "Can't load" ? "" : code;
 }
 
 // The site's icon as the page declares it (prefers a real-size icon/SVG over
@@ -1720,11 +1788,13 @@ function buildRowElement(bookmark, index) {
   };
   if (record && record.status === "ok" && record.ogImage) {
     const img = document.createElement("img");
-    img.src = record.ogImage;
     img.alt = "";
-    img.loading = "lazy";
+    img.decoding = "async";
     img.onerror = () => { img.remove(); iconThumb(); };
     thumb.appendChild(img);
+    // A copy the size of the thumbnail (see "Card images"): previews are often 1200px or more. Rows are
+    // thrown away when they scroll off, so one gone before its turn isn't downloaded at all.
+    loadThumbnailInto(img, record.ogImage, ROW_THUMB_PX, ROW_THUMB_PX, { dropIfRemoved: true });
   } else if (status === "loading" || status === "pending") {
     thumb.textContent = initial;
     thumb.classList.add("skeleton");
@@ -1794,7 +1864,9 @@ function buildRowElement(bookmark, index) {
       pill.textContent = "N/A";
     } else if (status === "error") {
       pill.classList.add("error");
-      pill.textContent = "Failed";
+      const code = pageFailureCode(record);
+      pill.textContent = code ? `Failed · ${code}` : "Failed";
+      pill.title = describeFailure(record);
     } else if (status === "loading") {
       pill.classList.add("loading");
       pill.textContent = "Loading";
@@ -1883,12 +1955,16 @@ function cssEscape(value) {
    Insights tab
    ============================================================ */
 
-function statusLabelFor(bookmark) {
+// withCode: "Broken · 404" (the details card); Insights groups by the bare label.
+function statusLabelFor(bookmark, withCode = false) {
   if (!isFetchableUrl(bookmark.url)) return "Not checkable";
   const record = readCache(bookmark.url);
   if (!record) return "Unchecked";
   if (record.status === "ok") return "Active";
-  if (record.status === "error") return "Broken";
+  if (record.status === "error") {
+    const code = withCode && pageFailureCode(record);
+    return code ? `Broken · ${code}` : "Broken";
+  }
   if (record.status === "skipped") return "Not checkable";
   return "Unchecked"; // loading
 }
@@ -3441,21 +3517,26 @@ const THUMB_CACHE_MAX = 600;      // copies remembered (least recently used drop
 
 const thumbCache = new Map(); // key -> Promise<string>, least recently used first
 const thumbBlobUrls = new Map(); // key -> the blob: URL that promise gave, revoked when it's dropped
-const thumbQueue = []; // { src, key, box, el, resolve, reject }
+const thumbQueue = []; // { src, key, box, host, waiting: [{ el, droppable }], resolve, reject }
+const thumbJobs = new Map(); // key -> its job while it's queued (not yet started)
 const thumbActiveHosts = new Map();
 let thumbActive = 0;
+const THUMB_DROPPED = new Error("Nobody is waiting for this image any more");
 
 // Points `img` at a copy of `src` sized for a box `boxWidth` × `boxHeight` CSS pixels (height: only for
 // object-fit: cover boxes, whose image may need to be wider than the box). Plugins: Packrat.loadThumbnail.
-function loadThumbnailInto(img, src, boxWidth, boxHeight = 0) {
+// dropIfRemoved: the <img> is thrown away when it leaves the page (list rows that scrolled away), so if
+// it's gone before its turn (and nothing else wants the same copy) the download is skipped. Never for an
+// <img> that can be put back, which would then wait for ever.
+function loadThumbnailInto(img, src, boxWidth, boxHeight = 0, { dropIfRemoved = false } = {}) {
   img.dataset.thumbOf = src;
-  thumbnailFor(src, boxWidth, boxHeight, img).then(
+  thumbnailFor(src, boxWidth, boxHeight, img, dropIfRemoved).then(
     (url) => { if (img.dataset.thumbOf === src) img.src = url; },
-    () => { if (img.dataset.thumbOf === src) img.dispatchEvent(new Event("error")); },
+    (e) => { if (e !== THUMB_DROPPED && img.dataset.thumbOf === src) img.dispatchEvent(new Event("error")); },
   );
 }
 
-function thumbnailFor(src, boxWidth, boxHeight, el) {
+function thumbnailFor(src, boxWidth, boxHeight, el, droppable = false) {
   if (!/^https?:/i.test(src) || !(boxWidth > 0)) return Promise.resolve(src);
   const scale = Math.min(window.devicePixelRatio || 1, 3);
   const step = (n) => Math.ceil((n * scale) / THUMB_STEP_PX) * THUMB_STEP_PX;
@@ -3465,10 +3546,14 @@ function thumbnailFor(src, boxWidth, boxHeight, el) {
   if (cached) {
     thumbCache.delete(key); // most recently used now
     thumbCache.set(key, cached);
+    const queued = thumbJobs.get(key);
+    if (queued && el) queued.waiting.push({ el, droppable });
     return cached;
   }
   const promise = new Promise((resolve, reject) => {
-    thumbQueue.push({ src, key, box, el, host: hostnameOf(src), resolve, reject });
+    const job = { src, key, box, host: hostnameOf(src), waiting: el ? [{ el, droppable }] : [], resolve, reject };
+    thumbQueue.push(job);
+    thumbJobs.set(key, job);
   });
   thumbCache.set(key, promise);
   promise.catch(() => { if (thumbCache.get(key) === promise) thumbCache.delete(key); }); // gone: ask again next time
@@ -3480,15 +3565,29 @@ function thumbnailFor(src, boxWidth, boxHeight, el) {
     // An <img> that already loaded it keeps its picture; one still waiting for it is long off screen.
     if (url) URL.revokeObjectURL(url);
   }
-  pumpThumbs();
+  schedulePumpThumbs();
   return promise;
 }
 
+// After the code that asked has finished: a list row is built before it's put on the page, and its
+// distance from the screen (and whether it's still there) can only be judged once it is.
+let thumbPumpScheduled = false;
+function schedulePumpThumbs() {
+  if (thumbPumpScheduled) return;
+  thumbPumpScheduled = true;
+  queueMicrotask(() => {
+    thumbPumpScheduled = false;
+    pumpThumbs();
+  });
+}
+
 function pumpThumbs() {
+  dropAbandonedThumbJobs();
   while (thumbActive < THUMB_CONCURRENCY && thumbQueue.length) {
     const i = nextThumbJob();
     if (i === -1) return;
     const [job] = thumbQueue.splice(i, 1);
+    thumbJobs.delete(job.key);
     thumbActive += 1;
     thumbActiveHosts.set(job.host, (thumbActiveHosts.get(job.host) || 0) + 1);
     runThumbJob(job)
@@ -3508,6 +3607,27 @@ function pumpThumbs() {
   }
 }
 
+// Queued downloads whose every <img> was thrown away (a fast scroll through the list leaves hundreds).
+// An <img> counts as thrown away only once it has been seen on the page and isn't any more.
+function dropAbandonedThumbJobs() {
+  for (let i = thumbQueue.length - 1; i >= 0; i--) {
+    const job = thumbQueue[i];
+    let abandoned = job.waiting.length > 0;
+    for (const w of job.waiting) {
+      if (w.el.isConnected) {
+        w.shown = true;
+        abandoned = false;
+      } else if (!w.droppable || !w.shown) {
+        abandoned = false;
+      }
+    }
+    if (!abandoned) continue;
+    thumbQueue.splice(i, 1);
+    thumbJobs.delete(job.key);
+    job.reject(THUMB_DROPPED); // also forgets it in thumbCache, so a new row asks again
+  }
+}
+
 // The waiting image nearest the screen whose host has room (-1: none). Ones not on screen at all
 // (another tab, or a card that left) come after the rest.
 function nextThumbJob() {
@@ -3518,9 +3638,10 @@ function nextThumbJob() {
     const job = thumbQueue[i];
     if ((thumbActiveHosts.get(job.host) || 0) >= THUMB_PER_HOST) continue;
     let distance = viewport * 100;
-    if (job.el && job.el.isConnected) {
-      const r = job.el.getBoundingClientRect();
-      if (r.width || r.height) distance = r.bottom < 0 ? -r.bottom : r.top > viewport ? r.top - viewport : 0;
+    for (const { el } of job.waiting) {
+      if (!el.isConnected) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width || r.height) distance = Math.min(distance, r.bottom < 0 ? -r.bottom : r.top > viewport ? r.top - viewport : 0);
     }
     if (distance < bestDistance) {
       best = i;
@@ -3541,6 +3662,8 @@ async function runThumbJob(job) {
   try {
     const response = await fetch(job.src, { signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer" });
     net.outcome = statusOutcome(response.status);
+    // Refused (sign-in, hotlink rules, rate limit): an <img>, which sends cookies, may still be let in.
+    if ([401, 403, 429].includes(response.status)) throw new Error(`HTTP ${response.status}`);
     // Some hosts send a 404 *with* a "deleted" image as the body (i.redd.it): never show it.
     if (!response.ok) throw new ImageGoneError(`HTTP ${response.status}`);
     if (response.redirected && PLACEHOLDER_URL.test(new URL(response.url).pathname)) {
@@ -4739,7 +4862,7 @@ function describeFailure(record) {
   const err = record.error || "";
   if (/HTTP (404|410)\b/.test(err)) return `Page not found (${err.match(/\d{3}/)[0]})`;
   if (NETWORK_ERROR.test(err)) return "Site unreachable — domain gone or connection refused";
-  if (/abort/i.test(err)) return "Timed out — the site may just be slow";
+  if (/abort|timed? ?out/i.test(err)) return "Timed out — the site may just be slow";
   if (/bot check/i.test(err)) return "Site shows a bot check to automated requests — the page itself may be fine";
   if (/HTTP (401|403|429)\b/.test(err)) return `Blocked or rate-limited (${err.match(/\d{3}/)[0]}) — may still work in a browser`;
   if (/HTTP 5\d\d\b/.test(err)) return `Server error (${err.match(/\d{3}/)[0]}) — may be temporary`;
@@ -6674,7 +6797,7 @@ function renderBookmarkCard() {
     ["Address", bookmark.url],
     ["Folder", bookmark.folderPath || "—"],
     ["Added", bookmark.dateAdded ? new Date(bookmark.dateAdded).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—"],
-    ["Status", statusLabelFor(bookmark)],
+    ["Status", statusLabelFor(bookmark, true)],
   ];
   bmCardFacts.replaceChildren(...facts.flatMap(([label, value]) => {
     const dt = document.createElement("dt");

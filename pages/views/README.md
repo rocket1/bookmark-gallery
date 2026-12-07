@@ -74,7 +74,9 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
   `img.src`. It fetches the image (nearest the screen first) and, when it's much bigger than the
   box (CSS pixels; give the height for an `object-fit: cover` box), gives the `<img>` a copy shrunk
   off the page's thread: full-size photos decoded while scrolling made grids stutter. A host saying
-  the image is gone fires the `<img>`'s `error` event, as a failed load would.
+  the image is gone fires the `<img>`'s `error` event, as a failed load would. Leave its
+  `{ dropIfRemoved }` option off: it skips the download for an `<img>` that has left the page,
+  which only suits elements that are thrown away (list rows), not cards you put back.
 - `extract()` runs on *every* fetched page, so keep it fast and return `null` for
   pages that aren't yours. Keep results small — they're stored with each bookmark.
 - Fetches you trigger only run while your tab is on screen, max one per host.

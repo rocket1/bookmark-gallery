@@ -1054,7 +1054,7 @@ body {
 
 .row-thumb {
   flex: 0 0 auto;
-  width: 68px;
+  width: 68px; /* ROW_THUMB_PX in bookmarks.js: the size its image is shrunk to */
   height: 68px;
   border-radius: 10px;
   background: var(--surface);

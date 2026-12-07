@@ -77,7 +77,14 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
     `bmgallery::labels::` (an unreleased build) are moved over by `loadStorage()`.
   - Old `localStorage` cache entries are migrated once by `migrateLocalStorageCache()`.
 - **Fetch queue** (`enqueueFetch` / `pumpQueue`): max 4 concurrent, max 1 per hostname
-  (avoids HTTP 429), 429s retry twice with 2s/4s backoff, 8s timeout.
+  (avoids HTTP 429), 429s retry twice with 2s/4s backoff, 8s timeout. Answers that may clear up by themselves
+  get one more try: `RETRY_STATUSES` (408, 425, 500, 502–504, Cloudflare's 520/522/524) after `RETRY_DELAY_MS`
+  or the site's `Retry-After` (one over `RETRY_AFTER_MAX_MS` isn't retried), and a timeout at once with twice the
+  limit (slow sites, servers waking up). Never 404/410/401/403, network errors (offline, dead domain, refused) or
+  bot checks. The wait holds the item's slot; `sleep(ms, signal)` ends it when a list row scrolls away. A timeout
+  is recorded as "Timed out" (`timeoutError`), not the browser's abort wording. A failed row's pill and the
+  details card's Status add `pageFailureCode()`: the HTTP status, Timeout, Network error or Bot check (Insights
+  groups by the bare label, so `statusLabelFor(b, true)` only for the card).
   Non-http(s) URLs (bookmarklets, `about:`) are marked `skipped` and never fetched.
 - **Queue sources**: each item is tagged `list`, `bulk`, `images`, or `cleanup` (and
   carries its `host`, parsed once). `isSourceActive()` only lets `list`/`images`/`cleanup`
@@ -104,8 +111,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   file without an image extension as itself) and its body is never downloaded: a photo bookmark used to be
   downloaded whole and parsed as HTML on the page's thread (2 MB of JPEG: up to 400 ms), so every view stuttered
   while "Check remaining" or the list went through image bookmarks.
-- **Card images** (Images, Videos, Recipes; `loadThumbnailInto(img, src, boxWidth, boxHeight)`, plugins
-  `Packrat.loadThumbnail`): never set a card `<img>`'s `src` to the image itself. A 12-megapixel photo in a 300px
+- **Card images** (Images, Videos, Recipes and list-row previews; `loadThumbnailInto(img, src, boxWidth, boxHeight,
+  { dropIfRemoved })`, plugins `Packrat.loadThumbnail`): never set such an `<img>`'s `src` to the image itself. A 12-megapixel photo in a 300px
   card is decoded in full, and again whenever the browser drops it from its decoded-image store: scrolling a wall
   of them stalled 200–500 ms a frame even once everything had loaded. `thumbnailFor()` fetches the image
   (`runThumbJob`, counted as "images" in Network use, no cookies or referrer) through its own queue
@@ -116,7 +123,13 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `blob:` URL (`thumbCache`, LRU, revoked past `THUMB_CACHE_MAX`). Kept as they are: small images, GIFs, animated
   WebP/PNG, SVG, formats it can't parse. A refused fetch or timeout gives the `<img>` the original address (some
   hosts serve an `<img>` but not a fetch); an HTTP error / placeholder redirect / HTML fires the `<img>`'s
-  `error` event, so each view's own failure handling runs. The slideshow and the details card show the original.
+  `error` event, so each view's own failure handling runs; 401/403/429 count as refused. The slideshow and the
+  details card show the original. Jobs start in a microtask (`schedulePumpThumbs`), after the code that asked has put
+  its `<img>` on the page. Each queued job lists the `<img>`s waiting for it (`waiting`) and is served for the nearest.
+  List rows (`ROW_THUMB_PX`, must match `.row-thumb`) pass `dropIfRemoved`: rows are thrown away when they scroll off,
+  so a job whose every `<img>` was seen on the page and has left is dropped (`dropAbandonedThumbJobs`,
+  `THUMB_DROPPED`, no `error` event) and a fast scroll doesn't download every preview it passed. Never use it for an
+  `<img>` that can come back (cards are kept), which would then never load.
 - **Virtual list**: mixed row heights — bookmarks `ROW_HEIGHT`, domain/folder headers `HEADER_HEIGHT`, both set
   per text size by `applyFontSize()` from `FONT_SIZES` (must match `--row-height` / `--header-height` in each
   `:root[data-font-size]` CSS block).
