@@ -291,6 +291,29 @@
         <div id="chart-net-slow" class="bar-list"></div>
       </div>
 
+      <!-- Storage: what Packrat keeps on this computer, and where (renderStorage in bookmarks.js). -->
+      <div id="storage-card" class="chart-card chart-card-wide widget" data-widget="storage" data-title="Storage">
+        <div class="chart-head">
+          <h2>Storage</h2>
+          <p class="chart-sub">What Packrat keeps on this computer, where it is, and how big</p>
+        </div>
+        <div id="storage-kpis" class="kpi-row storage-kpis"></div>
+        <div class="storage-parts">
+          <section class="storage-part" aria-labelledby="storage-browser-title">
+            <h3 id="storage-browser-title" class="storage-title">In your browser</h3>
+            <div id="storage-where"></div>
+            <div id="chart-storage" class="bar-list"></div>
+            <details class="chart-table"><summary>Show as table</summary><div id="table-storage"></div></details>
+            <p id="storage-also" class="storage-note"></p>
+          </section>
+          <section class="storage-part" aria-labelledby="storage-disk-title">
+            <h3 id="storage-disk-title" class="storage-title">Saved to disk</h3>
+            <div id="storage-media"></div>
+            <p id="storage-media-note" class="storage-note"></p>
+          </section>
+        </div>
+      </div>
+
       <!-- The AI widgets show while the optional local helper (server/) is running, or with
            "Start helper" once it has run here; [hidden] = not available, .widget-off = closed. -->
       <div id="ai-usage-card" class="chart-card chart-card-wide widget" data-widget="ai" data-title="AI: model and usage" hidden>

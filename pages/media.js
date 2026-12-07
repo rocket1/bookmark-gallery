@@ -281,6 +281,71 @@ async function browserDownload(url, filename, { signal, onProgress } = {}) {
   });
 }
 
+/* ---------- Where saved files went (Insights › Storage) ---------- */
+
+// What a save leaves in savedMedia beside `at`: the file's path and size, and the download's id (to show
+// it in the file manager). The downloads API knows the full path; a picked folder only its own name.
+const positiveBytes = (n) => (n > 0 ? n : 0);
+function downloadRecord(item, size = 0) {
+  return {
+    path: item.filename || "",
+    bytes: positiveBytes(item.fileSize) || positiveBytes(item.totalBytes) || positiveBytes(item.bytesReceived) || size,
+    download: item.id,
+  };
+}
+
+function pickedRecord(kind, file, bytes) {
+  return { path: [pickedSaveDir.name, MEDIA_KINDS[kind].folder, file].join("/"), picked: true, bytes };
+}
+
+// One kind's saved files, by folder (most recently used first). Files saved before paths were recorded
+// count as `unrecorded`.
+function savedMediaSummary(kind) {
+  const folders = new Map();
+  const summary = { files: 0, bytes: 0, unrecorded: 0, folders: [] };
+  for (const r of Object.values(savedMedia[kind])) {
+    summary.files += 1;
+    summary.bytes += r.bytes || 0;
+    if (!r.path) {
+      summary.unrecorded += 1;
+      continue;
+    }
+    const cut = Math.max(r.path.lastIndexOf("/"), r.path.lastIndexOf("\\"));
+    const dir = cut > 0 ? r.path.slice(0, cut) : r.path;
+    let folder = folders.get(dir);
+    if (!folder) folders.set(dir, folder = { dir, picked: Boolean(r.picked), files: 0, bytes: 0, last: 0, downloads: [] });
+    folder.files += 1;
+    folder.bytes += r.bytes || 0;
+    folder.last = Math.max(folder.last, r.at || 0);
+    if (r.download != null) folder.downloads.push([r.at || 0, r.download]);
+  }
+  summary.folders = [...folders.values()].sort((a, b) => b.last - a.last);
+  return summary;
+}
+
+// Shows the folder's newest saved file that's still there in the system's file manager, else the
+// Downloads folder. Asks for the downloads permission first thing in the click (Firefox refuses after
+// an await); it was granted to save them, so there's no prompt.
+function revealSavedFolder(folder) {
+  browser.permissions.request({ permissions: ["downloads"] }).then(async (ok) => {
+    if (!ok) return;
+    const ids = folder.downloads.slice().sort((a, b) => b[0] - a[0]).slice(0, 5).map(([, id]) => id);
+    for (const id of ids) {
+      try {
+        const [item] = await browser.downloads.search({ id });
+        if (item && item.state === "complete" && item.exists !== false) {
+          await browser.downloads.show(id);
+          return;
+        }
+      } catch (e) {
+        // not in the browser's download list any more
+      }
+    }
+    browser.downloads.showDefaultFolder();
+    showToast("Couldn't find those files (moved, deleted, or cleared from the download list), so here's your Downloads folder.");
+  }, () => {});
+}
+
 // The downloads API's interrupt reasons (both browsers use Chrome's names) as a card's short code.
 function downloadErrorCode(reason) {
   const r = String(reason || "");
@@ -447,8 +512,8 @@ async function saveOne(saver, item) {
     paintSave(saver, item.key);
   };
   try {
-    await saver.saveItem(item, state, controller.signal, paint);
-    savedMedia[saver.kind][item.key] = { at: Date.now() };
+    const where = await saver.saveItem(item, state, controller.signal, paint); // { path, bytes, … } (savedRecord)
+    savedMedia[saver.kind][item.key] = { at: Date.now(), ...where };
     browser.storage.local.set({ [saver.savedKey]: savedMedia[saver.kind] }).catch(() => {});
     state.state = "done";
     if (saver.run) saver.run.saved += 1;
@@ -785,12 +850,12 @@ createSaver("images", {
       throw e;
     }
     if (usingPickedDir()) {
-      await writeToPickedDir(await pickedKindDir("images"), blob, name, { signal });
-      return;
+      const file = await writeToPickedDir(await pickedKindDir("images"), blob, name, { signal });
+      return pickedRecord("images", file, blob.size);
     }
     const blobUrl = URL.createObjectURL(blob);
     try {
-      await browserDownload(blobUrl, downloadPath("images", name), { signal });
+      return downloadRecord(await browserDownload(blobUrl, downloadPath("images", name), { signal }), blob.size);
     } finally {
       URL.revokeObjectURL(blobUrl);
     }
@@ -1222,13 +1287,14 @@ async function saveVideoFile(url, nameFrom, kindOfRequest, state, signal, paint,
   if (usingPickedDir()) {
     const dir = await pickedKindDir("videos");
     const { type, body, net } = await fetchForSave(url, kindOfRequest, state, signal, paint);
+    let file;
     try {
-      await writeToPickedDir(dir, body, name || fileNameFromUrl(nameFrom, type), { signal });
+      file = await writeToPickedDir(dir, body, name || fileNameFromUrl(nameFrom, type), { signal });
     } catch (e) {
       net.done(errorOutcome(e, signal), state.received); // the stream stopped part way
       throw e;
     }
-    return;
+    return pickedRecord("videos", file, state.received);
   }
   const net = trackRequest(kindOfRequest, url);
   try {
@@ -1241,6 +1307,7 @@ async function saveVideoFile(url, nameFrom, kindOfRequest, state, signal, paint,
       },
     });
     net.done("ok", item.fileSize || item.bytesReceived || 0);
+    return downloadRecord(item);
   } catch (e) {
     net.done(errorOutcome(e, signal), state.received);
     throw e;
@@ -1310,7 +1377,7 @@ async function saveVideoWithHelper(item, state, signal, paint) {
     state.received = 0;
     state.total = status.file.size || 0;
     paint(true);
-    await saveVideoFile(HELPER_URL + status.file.path, item.src, "helper", state, signal, paint, cleanFileName(status.file.name, status.file.type));
+    return await saveVideoFile(HELPER_URL + status.file.path, item.src, "helper", state, signal, paint, cleanFileName(status.file.name, status.file.type));
   } finally {
     signal.removeEventListener("abort", cancel);
     if (job && !signal.aborted) helperPost("video-done", { job }).catch(() => {}); // delete the helper's copy

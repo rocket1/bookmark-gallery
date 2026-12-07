@@ -67,7 +67,8 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   - `bmgallery::netstats` — request counts for Insights › Network use (see there).
   - `bmgallery::aistats` — token usage of the helper's AI tasks (Insights › AI).
   - `bmgallery::savedImages` / `bmgallery::savedVideos` — what Media's Save saved (image url / video bookmark
-    url → `{ at }`), loaded into `savedMedia.images` / `.videos`.
+    url → `{ at, path, bytes, download?, picked? }`; see "Insights › Storage"; older records are `{ at }` only),
+    loaded into `savedMedia.images` / `.videos`.
   - Prefs also hold `tagMatch`, `hideBrokenImages`, `mediaSaveFolder` / `mediaSaveAsk` / `mediaTab` (see "Media";
     `imagesSaveFolder` / `imagesSaveAsk` from before videos could be saved are read as those), `viewPrefs`
     (`{ <view id>: { name: value } }`, a plugin's `ctx.getPref` / `ctx.setPref`), `aiModel` / `aiEffort` ("" = the
@@ -325,6 +326,17 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   key row (`renderAiKeyRow`: Add / Change / Remove). `server/.env`'s `ANTHROPIC_API_KEY` wins over a saved key
   (source `env`: no buttons). Busy AI buttons use `setButtonBusy` (`aria-disabled`), not `disabled`, which
   dropped focus to the page so Esc stopped closing the card.
+- **Insights › Storage** (`#storage-card`, `renderStorage`, called from `renderInsights`): what Packrat keeps on this
+  computer. In the browser: storage.local measured from one `get(null)` (`measureStorage`: key + JSON value as UTF-8,
+  the way Chrome counts its limit), grouped by `STORAGE_KINDS` (key prefixes; add new storage keys there or they
+  show as "Other"), at most every `STORAGE_MEASURE_MS` and never while the widget is closed (a MutationObserver
+  measures when it's turned back on); its location inside the profile (`browserStorageLocation`: Chrome `Local
+  Extension Settings/<id>`, Firefox `storage/default/moz-extension+++<uuid>^userContextId=4294967295`; extensions
+  can't know the profile folder itself). On disk: media.js `savedMediaSummary(kind)` groups the `savedMedia` records
+  by folder. Each save returns its record (`downloadRecord`: the download item's absolute `filename`, size and id;
+  `pickedRecord`: `<picked name>/Images/<file>`, only the name is known). **Show** (`revealSavedFolder`) asks for
+  `downloads` in the click, then `downloads.show()`s the folder's newest file that still exists, else
+  `showDefaultFolder()` with a toast. Sizes are as saved: nothing watches the files afterwards.
 - **Network use** (Insights, `renderNetwork`, `netStats`): every request is counted on this device. Packrat's
   own fetches go through `trackRequest(kind, url)` → `done(outcome, bytes)` (page checks in
   `fetchOpenGraphData` read the body as an `arrayBuffer` to measure it; image probes count streamed bytes) or

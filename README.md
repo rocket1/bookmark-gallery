@@ -138,6 +138,12 @@ on your device from the first time you run this version, and **Reset** starts ag
 Images the browser loads for thumbnails and image cards are counted and timed, but most sites
 don't reveal their size, and failed ones aren't seen.
 
+**Storage** shows what Packrat keeps on your computer and where. **In your browser**: the size
+of the extension's own storage, where it is inside your browser profile folder, and what takes
+the room (page previews, image sizes, tags, AI analyses, trash, …). **Saved to disk**: the images
+and videos Media has saved, by folder, with their total size; **Show** opens a folder in Finder
+(or your file manager). Sizes are as saved, so files you move or delete later are still counted.
+
 Because checking every bookmark could mean hundreds of network requests,
 Insights only reflects bookmarks that have been fetched already (from
 scrolling through the Bookmarks list, or previous sessions). The header shows progress on

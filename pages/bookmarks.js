@@ -2,8 +2,9 @@
 
 // Chrome (MV3) has the same promise-based API under `chrome`.
 if (typeof globalThis.browser === "undefined") globalThis.browser = chrome;
-// Only Firefox has bookmark separators (and getBrowserInfo).
-const SUPPORTS_SEPARATORS = typeof browser.runtime.getBrowserInfo === "function";
+// Only Firefox has getBrowserInfo (and bookmark separators).
+const IS_FIREFOX = typeof browser.runtime.getBrowserInfo === "function";
+const SUPPORTS_SEPARATORS = IS_FIREFOX;
 
 /* ============================================================
    Constants
@@ -70,8 +71,8 @@ const OLD_LABELS_PREFIX = "bmgallery::labels::";         // the same, from the u
 const MAX_TAG_VOCABULARY = 300;                          // most-used added tags sent along with "Analyze with AI"
 const NET_STATS_KEY = "bmgallery::netstats";             // counts of the requests Packrat makes (Insights › Network use)
 const AI_STATS_KEY = "bmgallery::aistats";               // token usage of the helper's AI tasks (Insights › AI)
-const SAVED_IMAGES_KEY = "bmgallery::savedImages";       // image url -> { at } once Media › Images › Save saved it
-const SAVED_VIDEOS_KEY = "bmgallery::savedVideos";       // video bookmark url -> { at } once Media › Videos › Save saved it
+const SAVED_IMAGES_KEY = "bmgallery::savedImages";       // image url -> { at, path, bytes, download?, picked? } once Media › Images › Save saved it
+const SAVED_VIDEOS_KEY = "bmgallery::savedVideos";       // video bookmark url -> the same, from Media › Videos › Save
 const NET_MAX_HOSTS = 400;                               // sites kept in those counts (the busiest)
 const NET_MAX_DAYS = 60;                                 // days kept in the per-day counts
 
@@ -1913,6 +1914,7 @@ function renderInsights() {
   renderTopTags();
   renderInsightsExtras();
   renderNetwork();
+  renderStorage();
 }
 
 // "Checked" = a page fetch finished (ok or error). One definition, shown in
@@ -2651,6 +2653,195 @@ function renderNetwork() {
       .sort((a, b) => b.value - a.value).slice(0, 10),
     { color: CHART_ORANGE, format: formatMs, empty: `Shows sites once ${MIN_TIMED}+ of their pages have been checked.` });
 }
+
+/* ---------- Insights › Storage: what Packrat keeps on this computer, and where ----------
+   In the browser: this extension's storage (storage.local), measured from one full read (each key and
+   its JSON value, the way Chrome counts its storage limit), at most every STORAGE_MEASURE_MS and only
+   while the widget is open; plus the theme mirrors in localStorage and (Chrome) the picked folder's
+   handle in IndexedDB. On disk: the files Media › Save wrote, from their savedMedia records (path and
+   size as saved; media.js `savedMediaSummary`). */
+
+const STORAGE_MEASURE_MS = 60 * 1000;
+// id, label, what it is, its keys (one ending in "::" is a prefix), what one entry is (null: not counted)
+const STORAGE_KINDS = [
+  ["previews", "Page previews", "The title, description and image address of each checked page", [CACHE_PREFIX], "page"],
+  ["images", "Image sizes", "The size of each image on Media › Images, so the wall lays out at once", [IMAGE_DIM_PREFIX], "image"],
+  ["tags", "Tags", "Tags you or the AI added, and automatic ones you removed", [TAGS_PREFIX], "bookmark"],
+  ["ai", "AI analyses", "What the AI wrote about each site, and about your collection", [SITE_DESC_PREFIX, "bmgallery::helper::"], "site"],
+  ["trash", "Trash", "Removed bookmarks you can restore from Clean up", [TRASH_KEY, FOLDER_REMAP_KEY, PENDING_REMOVAL_KEY], "bookmark"],
+  ["saved", "Saved files list", "Which images and videos were saved, where to, and their size", [SAVED_IMAGES_KEY, SAVED_VIDEOS_KEY], "file"],
+  ["stats", "Statistics", "The counts behind Network use and AI usage", [NET_STATS_KEY, AI_STATS_KEY], null],
+  ["sync", "Import & sync", "Your Reddit connection and the items already imported", ["bmgallery::sync::"], null],
+  ["settings", "Settings", "Layout, sorting, theme and your other choices", [PREFS_KEY], null],
+];
+const STORAGE_OTHER = ["other", "Other", "Anything else Packrat has stored", [], null];
+
+let storageUsage = null;    // { at, total, keys, kinds: [{ id, label, hint, unit, bytes, count }] } or { at, error }
+let storageMeasuring = null; // the measurement running now
+
+// Bytes of a string as UTF-8, without encoding it.
+function utf8Length(text) {
+  let n = text.length;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) continue;
+    if (c < 0x800) n += 1;
+    else if (c >= 0xd800 && c < 0xdc00) {
+      n += 2; // a surrogate pair: 4 bytes for its 2 code units
+      i += 1;
+    } else n += 2;
+  }
+  return n;
+}
+
+function storageKindOf(key) {
+  return STORAGE_KINDS.find(([, , , keys]) => keys.some((k) => (k.endsWith("::") ? key.startsWith(k) : key === k))) || STORAGE_OTHER;
+}
+
+// What one stored key adds to its kind's count.
+function storageEntries(id, key, value) {
+  if (id === "previews" || id === "images" || id === "tags") return 1;
+  if (id === "ai") return key.startsWith(SITE_DESC_PREFIX) ? 1 : 0;
+  if (id === "trash") return key === TRASH_KEY && Array.isArray(value) ? value.reduce((n, b) => n + ((b && b.items && b.items.length) || 0), 0) : 0;
+  if (id === "saved") return value && typeof value === "object" ? Object.keys(value).length : 0;
+  return 0;
+}
+
+async function measureStorage() {
+  const all = await browser.storage.local.get(null);
+  const byId = new Map();
+  let total = 0;
+  let keys = 0;
+  for (const [key, value] of Object.entries(all)) {
+    const [id, label, hint, , unit] = storageKindOf(key);
+    let kind = byId.get(id);
+    if (!kind) byId.set(id, kind = { id, label, hint, unit, bytes: 0, count: 0 });
+    const bytes = utf8Length(key) + utf8Length(JSON.stringify(value) ?? "");
+    kind.bytes += bytes;
+    kind.count += storageEntries(id, key, value);
+    total += bytes;
+    keys += 1;
+  }
+  return { at: Date.now(), total, keys, kinds: [...byId.values()].sort((a, b) => b.bytes - a.bytes) };
+}
+
+// Where storage.local lives. Extensions can't know the profile folder, only the part inside it.
+function browserStorageLocation() {
+  if (IS_FIREFOX) {
+    return {
+      inside: `storage/default/moz-extension+++${new URL(browser.runtime.getURL("")).host}^userContextId=4294967295`,
+      profile: "your Firefox profile folder (about:support › Profile Folder)",
+    };
+  }
+  return { inside: `Local Extension Settings/${browser.runtime.id}`, profile: "your Chrome profile folder (chrome://version › Profile Path)" };
+}
+
+// "~/Downloads/…" for macOS and Linux home folders; others as they are.
+const homeShortPath = (path) => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+
+function localStorageBytes() {
+  let n = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      n += utf8Length(key) + utf8Length(localStorage.getItem(key) || "");
+    }
+  } catch (e) {
+    // not available: count nothing
+  }
+  return n;
+}
+
+function renderStorage() {
+  const card = document.getElementById("storage-card");
+  const open = !card.classList.contains("widget-off") && !card.hidden;
+  if (open && !storageMeasuring && (!storageUsage || Date.now() - storageUsage.at > STORAGE_MEASURE_MS)) {
+    storageMeasuring = measureStorage()
+      .then((usage) => { storageUsage = usage; }, (e) => { storageUsage = { at: Date.now(), error: String((e && e.message) || e) }; })
+      .finally(() => {
+        storageMeasuring = null;
+        if (activeTab === "insights") renderStorage();
+      });
+  }
+  const usage = storageUsage && !storageUsage.error ? storageUsage : null;
+  const media = Object.keys(MEDIA_KINDS).map((kind) => ({ kind, ...MEDIA_KINDS[kind], ...savedMediaSummary(kind) }));
+
+  const tile = (label, value, sub) => {
+    const el = chartEl("div", "kpi");
+    el.append(chartEl("div", "kpi-label", label), chartEl("div", "kpi-value", value), chartEl("div", "kpi-sub", sub));
+    return el;
+  };
+  document.getElementById("storage-kpis").replaceChildren(
+    tile("In your browser", usage ? formatBytes(usage.total) : "…",
+      usage ? `${plural(usage.keys, "item")} in this extension's storage` : storageUsage ? `Couldn't measure: ${storageUsage.error}` : "Measuring…"),
+    ...media.map((m) => tile(`Saved ${m.noun}s`, m.bytes ? formatBytes(m.bytes) : "—", // none, or none with a known size
+      m.files ? plural(m.files, "file") + (m.unrecorded ? ` (${m.unrecorded.toLocaleString()} without a size)` : "") : "None saved yet")),
+  );
+
+  // In the browser.
+  const where = browserStorageLocation();
+  const path = chartEl("div", "storage-path-row");
+  const code = chartEl("code", "storage-path", where.inside);
+  path.append(code, copyAddressButton(where.inside, "Copy this path"));
+  document.getElementById("storage-where").replaceChildren(
+    chartEl("p", "storage-note", `This extension's own storage, inside ${where.profile}:`), path);
+  const kinds = usage ? usage.kinds.filter((k) => k.bytes) : [];
+  const entries = (k) => (k.unit ? plural(k.count, k.unit) : "");
+  renderBarList(document.getElementById("chart-storage"), kinds.map((k) => ({
+    label: k.label,
+    value: k.bytes,
+    title: [k.hint, entries(k)].filter(Boolean).join(" · "),
+  })), { color: CHART_BLUE, format: formatBytes, empty: usage ? "Nothing stored yet." : "Measuring…" });
+  renderTable(document.getElementById("table-storage"), ["What", "Entries", "Size"],
+    kinds.map((k) => [k.label, k.unit ? k.count.toLocaleString() : "—", formatBytes(k.bytes)]));
+  const also = [`Your theme and text size are also copied to this page's own storage (${formatBytes(localStorageBytes())}) so they apply before it draws.`];
+  if (typeof pickedSaveDir !== "undefined" && pickedSaveDir) also.push("The folder you chose for saving is remembered as a link to it (IndexedDB), not as a copy.");
+  also.push("Sizes are each item as text, the way Chrome counts its storage limit; the browser's own files can differ a little.");
+  document.getElementById("storage-also").textContent = also.join(" ");
+
+  // On disk.
+  const list = document.getElementById("storage-media");
+  list.replaceChildren();
+  for (const m of media) {
+    const block = chartEl("div", "storage-kind");
+    const head = chartEl("div", "storage-kind-head");
+    head.append(chartEl("span", "storage-kind-name", `${m.folder}`),
+      chartEl("span", "storage-kind-meta", m.files ? `${plural(m.files, "file")} · ${m.bytes ? formatBytes(m.bytes) : "size unknown"}` : "None saved yet"));
+    block.appendChild(head);
+    for (const f of m.folders) {
+      const row = chartEl("div", "storage-folder");
+      const shown = f.picked ? f.dir : homeShortPath(f.dir);
+      const pathEl = chartEl("code", "storage-path", shown);
+      pathEl.title = f.picked ? `${f.dir}: the folder you chose (Packrat only knows its name)` : f.dir;
+      row.appendChild(pathEl);
+      if (m.folders.length > 1) row.appendChild(chartEl("span", "storage-folder-meta", `${plural(f.files, "file")} · ${formatBytes(f.bytes)}`)); // one folder: the kind's line says it
+      if (!f.picked) row.appendChild(copyAddressButton(f.dir, "Copy this folder's path"));
+      if (f.downloads.length) {
+        const show = chartEl("button", "btn btn-ghost btn-small storage-show", "Show");
+        show.type = "button";
+        show.title = "Show this folder in your file manager";
+        show.addEventListener("click", () => revealSavedFolder(f));
+        row.appendChild(show);
+      }
+      block.appendChild(row);
+    }
+    if (!m.files) {
+      block.appendChild(chartEl("p", "storage-note",
+        mediaSaveAsk ? `Save on Media › ${m.folder} asks where to save each one.` : `Save on Media › ${m.folder} saves to ${saveFolderLabel(m.kind)}.`));
+    }
+    list.appendChild(block);
+  }
+  const unrecorded = media.reduce((n, m) => n + m.unrecorded, 0);
+  document.getElementById("storage-media-note").textContent = [
+    "Sizes are as saved: files moved or deleted since are still counted.",
+    unrecorded ? `${plural(unrecorded, "file")} saved before Packrat recorded where and how big ${unrecorded === 1 ? "isn't" : "aren't"} in the folders above.` : "",
+  ].filter(Boolean).join(" ");
+}
+
+// A closed Storage widget doesn't measure; turned back on (⚙, Undo, Reset layout), it starts.
+new MutationObserver(() => {
+  if (activeTab === "insights") renderStorage();
+}).observe(document.getElementById("storage-card"), { attributes: true, attributeFilter: ["class", "hidden"] });
 
 /* ---------- Insights widgets: drag to reorder, close, and ⚙ to choose which show ----------
    Every child of #insights-grid with data-widget is a widget. setupWidgets() gives each a
@@ -6218,11 +6409,12 @@ function addressLink(bookmark, className = "bm-card-url") {
 }
 
 // The small copy icon after an address; turns into a tick for a moment once copied.
-function copyAddressButton(url) {
-  const btn = rowActionButton("copy", "Copy the full address", async () => {
+// `label` names what it copies (Insights › Storage copies folder paths with it).
+function copyAddressButton(url, label = "Copy the full address") {
+  const btn = rowActionButton("copy", label, async () => {
     const copied = await copyText(url);
     if (!copied) {
-      showToast("Couldn't copy the address.");
+      showToast("Couldn't copy it.");
       return;
     }
     btn.replaceChildren(rowActionButton("check", "", () => {}).firstChild);
@@ -6230,8 +6422,8 @@ function copyAddressButton(url) {
     btn.setAttribute("aria-label", "Copied");
     setTimeout(() => {
       btn.replaceChildren(rowActionButton("copy", "", () => {}).firstChild);
-      btn.title = "Copy the full address";
-      btn.setAttribute("aria-label", "Copy the full address");
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
     }, 1500);
   });
   btn.classList.add("copy-address-btn");

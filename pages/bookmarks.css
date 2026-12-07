@@ -2152,6 +2152,105 @@ body {
   font-size: calc(17px * var(--font-scale));
 }
 
+/* ---------- Insights: storage (renderStorage) ---------- */
+
+.storage-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.storage-kpis .kpi {
+  padding: 10px 12px;
+  background: var(--bg);
+}
+
+.storage-kpis .kpi-value {
+  font-size: calc(20px * var(--font-scale));
+}
+
+/* Browser storage beside the saved files; one above the other when narrow. */
+.storage-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 18px 28px;
+}
+
+.storage-part {
+  min-width: 0;
+}
+
+.storage-title {
+  margin: 0 0 8px;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 650;
+}
+
+.storage-note {
+  margin: 8px 0 0;
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* A folder path: wraps anywhere (they're long), never cut. */
+.storage-path {
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: calc(11.5px * var(--font-scale));
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.storage-path-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+
+.storage-kind + .storage-kind {
+  margin-top: 14px;
+}
+
+.storage-kind-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(13px * var(--font-scale));
+}
+
+.storage-kind-name {
+  font-weight: 600;
+}
+
+.storage-kind-meta,
+.storage-folder-meta {
+  color: var(--text-muted);
+  font-size: calc(12px * var(--font-scale));
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.storage-folder .storage-path {
+  flex: 1 1 auto;
+}
+
+.storage-show {
+  flex: none;
+}
+
 /* ---------- Insights: widgets (move, close, and ⚙ to choose which show) ---------- */
 
 /* Wrapping rows rather than a grid: the cards in a row stretch to fill it, so moving or closing

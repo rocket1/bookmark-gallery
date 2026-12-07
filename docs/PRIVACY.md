@@ -123,8 +123,9 @@ shown there from the sites they're on and saves them in your browser's download 
 Packrat/Images and Packrat/Videos (or another folder you name there, or wherever you choose each
 time; in Chrome you can also pick any folder). Video files are downloaded by the browser itself,
 like any download you start; videos that play inside a page need the optional helper (above).
-Nothing is sent anywhere else; it remembers which ones it saved (their addresses) in its local
-storage so they aren't saved twice.
+Nothing is sent anywhere else; it remembers which ones it saved (their addresses, and where on
+your computer each file went and its size) in its local storage, so they aren't saved twice and
+Insights › Storage can show where they are.
 
 ## What is shared
 
