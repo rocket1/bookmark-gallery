@@ -1463,6 +1463,13 @@ function buildFolderDisplayList() {
 }
 
 function rebuildDisplayList({ keepScroll = false } = {}) {
+  // The reload after a row's trash icon removed its bookmark: note where the rows are now, so they
+  // can slide from there into their new places instead of jumping to close the gap.
+  const closing = closingGap && !allBookmarks.some((b) => b.id === closingGap.id) ? rowScreenTops() : null;
+  if (closing) {
+    closingGap.keys.forEach((key) => removingRowKeys.delete(key));
+    closingGap = null;
+  }
   updateExpandToggle();
   if (viewMode === "folders") {
     displayList = buildFolderDisplayList();
@@ -1481,6 +1488,31 @@ function rebuildDisplayList({ keepScroll = false } = {}) {
   if (!keepScroll) scrollContainer.scrollTop = 0;
   renderScrollArea();
   renderVisibleRows();
+  if (closing) slideRowsFrom(closing);
+}
+
+// Where each rendered row is on screen (px from the top of the list's viewport), by its data-key:
+// "b" + bookmark id, "h" + domain, "f" + folder id.
+function rowScreenTops() {
+  const scrollTop = scrollContainer.scrollTop;
+  return new Map([...visibleRowsEl.children].map((el) => [el.dataset.key, parseFloat(el.style.top) - scrollTop]));
+}
+
+// Slides every row that moved from where it was in `before` (rowScreenTops) to where it is now. Rows
+// are rebuilt by the reload, so this goes by key, not element; a row that wasn't rendered before
+// (it was off screen) just appears in place.
+const ROW_SLIDE_MS = 200;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+function slideRowsFrom(before) {
+  if (reducedMotion.matches) return;
+  const scrollTop = scrollContainer.scrollTop;
+  for (const el of visibleRowsEl.children) {
+    const was = before.get(el.dataset.key);
+    const delta = was === undefined ? 0 : was - (parseFloat(el.style.top) - scrollTop);
+    if (Math.abs(delta) < 1) continue;
+    el.animate([{ transform: `translateY(${delta}px)` }, { transform: "none" }],
+      { duration: ROW_SLIDE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+  }
 }
 
 /* ============================================================
@@ -1559,9 +1591,14 @@ function renderVisibleRows() {
   for (let i = start; i < end; i++) {
     const item = displayList[i];
     if (item.type === "header") {
-      fragment.appendChild(buildHeaderRow(item, i));
+      const el = buildHeaderRow(item, i);
+      el.dataset.key = "h" + item.domain;
+      if (removingRowKeys.has(el.dataset.key)) el.classList.add("is-removing"); // headers are rebuilt every time
+      fragment.appendChild(el);
     } else if (item.type === "folder") {
-      fragment.appendChild(buildFolderRow(item, i));
+      const el = buildFolderRow(item, i);
+      el.dataset.key = "f" + item.folder.id;
+      fragment.appendChild(el);
     } else {
       const { bookmark } = item;
       const record = readCache(bookmark.url);
@@ -1570,6 +1607,8 @@ function renderVisibleRows() {
         kept.add(entry.el);
       } else {
         entry = { el: buildRowElement(bookmark, i), bookmark, record };
+        entry.el.dataset.key = "b" + bookmark.id;
+        if (removingRowKeys.has(entry.el.dataset.key)) entry.el.classList.add("is-removing");
         fragment.appendChild(entry.el);
       }
       entry.el.style.top = rowOffsets[i] + "px";
@@ -1760,25 +1799,47 @@ function buildFolderRow(item, index) {
   return row;
 }
 
-// Rows whose bookmark is being removed with their trash icon. They fade out at once (.is-removing) and
-// stay faded until the reload after the removal takes them away; kept by id, so a row rebuilt meanwhile
-// (a check finishing, a scroll) comes back faded.
-const removingRowIds = new Set();
+// Rows being removed with a row's trash icon, by data-key (see rowScreenTops): the bookmark's row, and in
+// Domains its site's header if it was the last bookmark there. They fade out at once (.is-removing) and
+// stay faded until the reload after the removal takes them away, when the rows below slide up into the
+// gap. Kept by key, so a row rebuilt meanwhile (a check finishing, a scroll) comes back faded.
+const removingRowKeys = new Set();
+let closingGap = null; // { id, keys } of that removal, once done: the reload slides the rows up (rebuildDisplayList)
 
-async function removeFromList(bookmark, row) {
+async function removeFromList(bookmark) {
   if (currentJob) return jobBusyMessage();
-  removingRowIds.add(bookmark.id);
-  row.classList.add("is-removing");
-  if (await removeBookmarks([bookmark], "Removed from list")) return;
-  // Not removed (cancelled, or the browser refused): show the row again.
-  removingRowIds.delete(bookmark.id);
-  const entry = renderedRows.get(bookmark.id);
-  if (entry) entry.el.classList.remove("is-removing");
+  const header = viewMode === "domain" ? lastOfDomainGroup(bookmark) : null;
+  const keys = ["b" + bookmark.id, ...(header ? ["h" + header.domain] : [])];
+  setRowsRemoving(keys, true);
+  if (await removeBookmarks([bookmark], "Removed from list")) {
+    closingGap = { id: bookmark.id, keys };
+    return;
+  }
+  setRowsRemoving(keys, false); // not removed (cancelled, or the browser refused): show them again
+}
+
+function setRowsRemoving(keys, removing) {
+  for (const key of keys) {
+    if (removing) removingRowKeys.add(key);
+    else removingRowKeys.delete(key);
+  }
+  for (const el of visibleRowsEl.children) {
+    if (keys.includes(el.dataset.key)) el.classList.toggle("is-removing", removing);
+  }
+}
+
+// The Domains header above `bookmark` if it's the only bookmark under it (so it goes too), else null.
+function lastOfDomainGroup(bookmark) {
+  const i = displayList.findIndex((item) => item.type === "bookmark" && item.bookmark.id === bookmark.id);
+  for (let j = i - 1; j >= 0; j--) {
+    if (displayList[j].type === "header") return displayList[j].count === 1 ? displayList[j] : null;
+  }
+  return null;
 }
 
 function buildRowElement(bookmark, index) {
   const row = document.createElement("div");
-  row.className = removingRowIds.has(bookmark.id) ? "row is-removing" : "row";
+  row.className = "row";
   row.style.top = rowOffsets[index] + "px";
   row.style.setProperty("--shimmer-delay", shimmerDelay());
   row.dataset.url = bookmark.url;
@@ -1896,7 +1957,7 @@ function buildRowElement(bookmark, index) {
   actions.className = "row-actions";
   actions.append(
     rowActionButton("refresh", "Re-fetch this preview", () => enqueueFetch(bookmark, true)),
-    rowActionButton("remove", "Remove this bookmark (can be undone)", () => removeFromList(bookmark, row)),
+    rowActionButton("remove", "Remove this bookmark (can be undone)", () => removeFromList(bookmark)),
   );
   statusWrap.append(actions);
 
