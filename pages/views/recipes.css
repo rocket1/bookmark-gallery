@@ -177,6 +177,9 @@
   margin: 0;
   font-size: calc(16px * var(--font-scale));
   line-height: 1.3;
+  /* Always two lines (of the full card's 16px title, also for the smaller .is-basic one), so a card
+     doesn't change height when its page is read. */
+  min-height: calc(2 * 1.3 * 16px * var(--font-scale));
   font-weight: 650;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -189,6 +192,7 @@
   margin: 0;
   font-size: calc(12.5px * var(--font-scale));
   line-height: 1.45;
+  min-height: 2.9em; /* always two lines, even before (or without) a description */
   color: var(--text-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;

@@ -70,6 +70,11 @@ picks out in whatever layout it likes. `recipes.js` is the reference example.
   `Packrat.parseHtml(html)`: an inert document (no scripts, no image loads), like the `doc`
   `extract()` gets. Not a bare `DOMParser`: Chrome logs an error on the extension's Errors
   page for every `onclick=`/`onerror=` attribute it parses, and `parseHtml` renames them first.
+- Card images: `Packrat.loadThumbnail(img, src, boxWidth, boxHeight)` instead of setting
+  `img.src`. It fetches the image (nearest the screen first) and, when it's much bigger than the
+  box (CSS pixels; give the height for an `object-fit: cover` box), gives the `<img>` a copy shrunk
+  off the page's thread: full-size photos decoded while scrolling made grids stutter. A host saying
+  the image is gone fires the `<img>`'s `error` event, as a failed load would.
 - `extract()` runs on *every* fetched page, so keep it fast and return `null` for
   pages that aren't yours. Keep results small — they're stored with each bookmark.
 - Fetches you trigger only run while your tab is on screen, max one per host.

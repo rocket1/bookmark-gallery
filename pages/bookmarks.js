@@ -824,13 +824,15 @@ async function fetchOpenGraphData(bookmark, attempt = 1, cancelSignal = null) {
       throw new Error(`HTTP ${response.status}`);
     }
 
-    // A link straight to a video or audio file: nothing to read, and the file can be huge (reading
-    // it all used to time out, so the bookmark showed as broken).
+    // Only web pages are read. A link straight to a file (a photo, a video, a PDF…) has nothing to read
+    // and can be huge: a video used to time out (so it showed as broken), and a photo was downloaded
+    // whole and then parsed as HTML on the page's thread, 2 MB of JPEG taking up to 400 ms, so every
+    // view stuttered while "Check remaining" went through image bookmarks.
     const contentType = (response.headers.get("content-type") || "").toLowerCase();
-    if (/^(video|audio)\//.test(contentType)) {
+    if (!isRedditPost && contentType && !PAGE_CONTENT_TYPE.test(contentType)) {
       response.body.cancel().catch(() => {});
       net.done("ok");
-      return mediaFileRecord(bookmark, contentType);
+      return fileRecord(bookmark, contentType);
     }
 
     // Read as bytes so the download can be counted (text() and json() decode as UTF-8 too).
@@ -915,9 +917,16 @@ function fileNameOf(url) {
   }
 }
 
-function mediaFileRecord(bookmark, contentType) {
+// Content types that are read as a page (HTML, XHTML, XML, plain text); anything else is a file.
+const PAGE_CONTENT_TYPE = /^(text\/|application\/(xhtml\+)?xml\b)|html/;
+
+// A bookmark that is a file, from its address and content type. `fileType` ("image/jpeg") lets an image
+// whose address has no image extension still be shown as itself (imageSrcFor).
+function fileRecord(bookmark, contentType) {
   const hostname = hostnameOf(bookmark.url);
-  const video = contentType.startsWith("video/");
+  const fileType = contentType.split(";")[0].trim();
+  const kind = fileType.split("/")[0];
+  const ogType = kind === "video" ? "video.other" : kind === "audio" ? "music.song" : kind === "image" ? "image" : "";
   return {
     url: bookmark.url,
     status: "ok",
@@ -925,8 +934,9 @@ function mediaFileRecord(bookmark, contentType) {
     ogDescription: "",
     ogImage: "",
     ogSiteName: "",
+    fileType,
     category: detectCategory({ url: bookmark.url, hostname, title: bookmark.title || "", description: "",
-      ogType: video ? "video.other" : "music.song", jsonLdTypes: [] }),
+      ogType, jsonLdTypes: [] }),
     ...runViewExtractors(null), // no page to read, but don't re-fetch it for one
     fetchedAt: Date.now(),
   };
@@ -3108,7 +3118,9 @@ function scheduleImagesRender() {
 function imageSrcFor(bookmark) {
   if (isDirectImageUrl(bookmark.url)) return bookmark.url;
   const record = readCache(bookmark.url);
-  return record && record.status === "ok" && record.ogImage ? record.ogImage : "";
+  if (!record || record.status !== "ok") return "";
+  if (/^image\//.test(record.fileType || "")) return bookmark.url; // an image file without an image extension
+  return record.ogImage || "";
 }
 
 function knownImageDims(src) {
@@ -3131,20 +3143,51 @@ function saveImageDims(src, dims) {
 
 let imageColumns = [];               // { el, height } — height measured in column widths
 let imageColumnWidth = 300;
-const placedImageCards = new Map();  // bookmark url -> card element
-const imageOrder = [];               // { bookmark, src, card } in placement order (≈ reading order): the slideshow
+let imageLayoutHidesBroken = false;  // the "Hide broken" setting the columns were laid out with
+const imageCards = new Map();        // bookmark url -> { bookmark, src, card, shape, failure }: every card built, kept across renders
+const placedImageCards = new Map();  // bookmark url -> card element, in a column now
+const imageOrder = [];               // the placed entries (imageCards' values) in placement order (≈ reading order): the slideshow
 const pendingImageSrcs = new Map();  // image url -> bookmarks waiting for its probe
 const hiddenBrokenImages = new Set(); // bookmark urls of broken images left out while "Hide broken" is ticked
-let imageBookmarkList = [];          // image bookmarks as of the last full render
+let imageBookmarkList = [];          // image bookmarks as of the last render
 
 function imageColumnCount() {
   const w = window.innerWidth;
   return w > 1100 ? 4 : w > 800 ? 3 : w > 480 ? 2 : 1;
 }
 
+// A card's share of its column, in column widths (the caption and gap are fixed pixels).
+const imageSlotHeight = (shape) => shape.h / shape.w + (IMAGE_CAPTION_PX + IMAGE_GAP_PX) / imageColumnWidth;
+const imageColumnWidthFor = (count) => Math.max(1, (imagesMasonryEl.clientWidth - IMAGE_GAP_PX * (count - 1)) / count);
+
+// Brings the wall up to date without rebuilding it: placed cards stay put with their images loaded,
+// ones no longer image bookmarks (or whose image changed) leave, new ones are placed. Only another
+// number of columns, or ticking "Hide broken", lays them out again, moving the same card elements, so
+// no image reloads. (Rebuilding every card on each visit and bookmark change made the whole wall blink.)
 function renderImagesTab() {
   imagesMasonryEl.classList.toggle("hide-broken", hideBrokenImages);
+  imageBookmarkList = getImageBookmarks();
+  const byUrl = new Map(imageBookmarkList.map((b) => [b.url, b]));
+  for (const [url, entry] of [...imageCards]) {
+    const bookmark = byUrl.get(url);
+    if (!bookmark || imageSrcFor(bookmark) !== entry.src) dropImageCard(url);
+    else entry.bookmark = bookmark;
+  }
+  for (const url of [...hiddenBrokenImages]) {
+    if (!byUrl.has(url)) hiddenBrokenImages.delete(url);
+  }
+
   const count = imageColumnCount();
+  if (count !== imageColumns.length || hideBrokenImages !== imageLayoutHidesBroken) layOutImageColumns(count);
+  else remeasureImageColumns();
+  imageBookmarkList.forEach(considerImageBookmark);
+  pumpProbes();
+  updateImagesLabel();
+}
+
+// New columns; the cards already built go back in, in bookmark order, as they're reached below.
+function layOutImageColumns(count) {
+  imageLayoutHidesBroken = hideBrokenImages;
   imagesMasonryEl.replaceChildren();
   imageColumns = Array.from({ length: count }, () => {
     const el = document.createElement("div");
@@ -3152,20 +3195,52 @@ function renderImagesTab() {
     imagesMasonryEl.appendChild(el);
     return { el, height: 0 };
   });
-  imageColumnWidth = Math.max(1, (imagesMasonryEl.clientWidth - IMAGE_GAP_PX * (count - 1)) / count);
+  imageColumnWidth = imageColumnWidthFor(count);
   placedImageCards.clear();
   hiddenBrokenImages.clear();
   imageOrder.length = 0;
-  pendingImageSrcs.clear();
+}
 
-  imageBookmarkList = getImageBookmarks();
-  imageBookmarkList.forEach(considerImageBookmark);
-  pumpProbes();
-  updateImagesLabel();
+// Same columns, maybe a different width: the cards stay where they are, the heights are worked out again.
+function remeasureImageColumns() {
+  const width = imageColumnWidthFor(imageColumns.length);
+  if (Math.abs(width - imageColumnWidth) < 0.5) return;
+  imageColumnWidth = width;
+  for (const column of imageColumns) {
+    column.height = 0;
+    for (const card of column.el.children) {
+      if (!card.layoutSlot) continue;
+      card.layoutSlot.height = imageSlotHeight(card.layoutSlot.shape);
+      column.height += card.layoutSlot.height;
+    }
+  }
+}
+
+// A bookmark that's no longer an image (or whose image address changed): its card goes.
+function dropImageCard(url) {
+  const entry = imageCards.get(url);
+  imageCards.delete(url);
+  if (!entry) return;
+  const { card } = entry;
+  if (placedImageCards.get(url) === card) {
+    placedImageCards.delete(url);
+    if (card.layoutSlot) card.layoutSlot.column.height -= card.layoutSlot.height;
+    const i = imageOrder.indexOf(entry);
+    if (i !== -1) imageOrder.splice(i, 1);
+  }
+  const img = card.querySelector("img");
+  if (img && imageLoadObserver) imageLoadObserver.unobserve(img);
+  card.remove();
 }
 
 function considerImageBookmark(bookmark) {
   if (placedImageCards.has(bookmark.url) || hiddenBrokenImages.has(bookmark.url)) return;
+  const built = imageCards.get(bookmark.url);
+  if (built) {
+    // Back into the columns as it is (a card that broke after loading counts as broken).
+    placeImageEntry(built, built.failure || (isFailedImageCard(built.card) ? "broken" : ""));
+    return;
+  }
   const src = imageSrcFor(bookmark);
   if (!src) {
     // A page (e.g. an imgur gallery) needs its og:image found first.
@@ -3188,7 +3263,8 @@ function considerImageBookmark(bookmark) {
     return;
   }
   if (!pendingImageSrcs.has(src)) pendingImageSrcs.set(src, []);
-  pendingImageSrcs.get(src).push(bookmark);
+  const waiting = pendingImageSrcs.get(src);
+  if (!waiting.some((b) => b.url === bookmark.url)) waiting.push(bookmark);
   enqueueProbe(src);
 }
 
@@ -3204,26 +3280,21 @@ function titleMatchesDims(title, dims) {
   return Math.min(drift, driftRotated) < 0.03;
 }
 
-// failure: a code (imageFailureCode) for a broken-image card instead of the image.
+// failure: a code (imageFailureCode) for a broken-image card instead of the image. Builds the card
+// once (kept in imageCards), then places it.
 function placeImageCard(bookmark, src, dims, failure = "") {
   if (failure && hideBrokenImages) {
     // Left out entirely (not just hidden), so the columns stay balanced; still counted in the label.
+    // Built when "Hide broken" is unticked.
     hiddenBrokenImages.add(bookmark.url);
     return;
   }
   const shape = failure ? IMAGE_FAILED_SHAPE : dims;
-  const column = imageColumns.reduce((a, b) => (b.height < a.height ? b : a));
   const card = buildImageCard(bookmark, src, shape, failure);
-  column.el.appendChild(card);
-  const height = shape.h / shape.w + (IMAGE_CAPTION_PX + IMAGE_GAP_PX) / imageColumnWidth;
-  column.height += height;
-  // A card that breaks after it was placed is hidden by CSS; its column gives its height back.
-  card.layoutSlot = { column, height };
-  placedImageCards.set(bookmark.url, card);
-  const entry = { bookmark, src, card };
-  imageOrder.push(entry);
+  const entry = { bookmark, src, card, shape, failure };
+  imageCards.set(bookmark.url, entry);
   // Clicking a card opens the slideshow at it; a broken one opens the bookmark's details instead.
-  const open = () => (isFailedImageCard(card) ? openBookmarkCard(bookmark, card) : openLightbox(entry));
+  const open = () => (isFailedImageCard(card) ? openBookmarkCard(entry.bookmark, card) : openLightbox(entry));
   card.addEventListener("click", open);
   card.addEventListener("keydown", (e) => {
     if (e.target === card && (e.key === "Enter" || e.key === " ")) {
@@ -3231,6 +3302,25 @@ function placeImageCard(bookmark, src, dims, failure = "") {
       open();
     }
   });
+  placeImageEntry(entry, failure);
+}
+
+// Puts a built card into the shortest column (or leaves a broken one out while "Hide broken" is ticked).
+function placeImageEntry(entry, failure) {
+  const { bookmark, card, shape } = entry;
+  if (failure && hideBrokenImages) {
+    hiddenBrokenImages.add(bookmark.url);
+    card.remove();
+    return;
+  }
+  const column = imageColumns.reduce((a, b) => (b.height < a.height ? b : a));
+  column.el.appendChild(card);
+  const height = imageSlotHeight(shape);
+  column.height += height;
+  // A card that breaks after it was placed is hidden by CSS; its column gives its height back.
+  card.layoutSlot = { column, height, shape };
+  placedImageCards.set(bookmark.url, card);
+  imageOrder.push(entry);
 }
 
 function isFailedImageCard(card) {
@@ -3283,7 +3373,6 @@ function buildImageCard(bookmark, src, dims, failure = "") {
   }
 
   const img = document.createElement("img");
-  img.loading = "lazy";
   img.decoding = "async";
   img.alt = "";
   img.addEventListener("load", () => {
@@ -3292,7 +3381,9 @@ function buildImageCard(bookmark, src, dims, failure = "") {
       showImageFailure(frame, "Removed"); // the host swapped in a placeholder since we probed it
       return;
     }
-    frame.classList.add("loaded");
+    // Shown once decoded, so a big photo never decodes (and stalls) mid-scroll.
+    const show = () => frame.classList.add("loaded");
+    img.decode().then(show, show);
     // If the browser's idea of the size differs (e.g. an odd EXIF
     // rotation), the frame keeps its size now and object-fit covers the
     // gap; remember the real size for next time.
@@ -3307,10 +3398,238 @@ function buildImageCard(bookmark, src, dims, failure = "") {
     showImageFailure(frame, code);
     saveImageDims(src, { failed: true, code, at: Date.now() });
   });
-  img.src = src;
   frame.appendChild(img);
+  startImageLoad(img, src);
   renderSaveOverlay(frame, "images", src); // media.js
   return card;
+}
+
+// Images start loading well before they scroll into view: native loading="lazy" waits until the very
+// edge in Firefox, so cards showed their spinners and popped in while scrolling.
+let imageLoadObserver = null;
+function startImageLoad(img, src) {
+  if (!imageLoadObserver) {
+    imageLoadObserver = new IntersectionObserver((records) => {
+      for (const r of records) {
+        if (!r.isIntersecting || !r.target.dataset.src) continue;
+        imageLoadObserver.unobserve(r.target);
+        loadThumbnailInto(r.target, r.target.dataset.src, imageColumnWidth);
+        delete r.target.dataset.src;
+      }
+    }, { root: document.getElementById("images-scroll"), rootMargin: "1500px 0px" });
+  }
+  img.dataset.src = src;
+  imageLoadObserver.observe(img);
+}
+
+/* ---------- Card images, shrunk to the size they're shown at ----------
+   A 12-megapixel photo drawn into a 300px card is decoded in full, and decoded again each time the
+   browser drops it from its (limited) store of decoded images: scrolling a wall of them stalled for
+   hundreds of milliseconds a frame even after everything had loaded. So the card grids (Images,
+   Videos, Recipes) fetch their images here, nearest the screen first, and anything much bigger than
+   its box is shrunk by a worker (thumbs.js) off the page's thread; the <img> gets a blob: URL of the
+   small copy. Animated images, SVGs and formats parseImageSize can't read are shown as they are. A
+   fetch that's refused or times out hands the <img> the original address (some hosts refuse a plain
+   fetch but serve an <img>); a host saying the image is gone fires the <img>'s "error" event. */
+const THUMB_CONCURRENCY = 8;
+const THUMB_PER_HOST = 6;         // the browser's own limit per host
+const THUMB_WORKERS = 2;
+const THUMB_TIMEOUT_MS = 30000;   // a whole photo, not just its header
+const THUMB_STEP_PX = 160;        // sizes are rounded up to this, so a slightly wider box reuses a copy
+const THUMB_MIN_SHRINK = 1.3;     // shrink only images at least this much bigger than needed
+const THUMB_CACHE_MAX = 600;      // copies remembered (least recently used dropped first)
+
+const thumbCache = new Map(); // key -> Promise<string>, least recently used first
+const thumbBlobUrls = new Map(); // key -> the blob: URL that promise gave, revoked when it's dropped
+const thumbQueue = []; // { src, key, box, el, resolve, reject }
+const thumbActiveHosts = new Map();
+let thumbActive = 0;
+
+// Points `img` at a copy of `src` sized for a box `boxWidth` × `boxHeight` CSS pixels (height: only for
+// object-fit: cover boxes, whose image may need to be wider than the box). Plugins: Packrat.loadThumbnail.
+function loadThumbnailInto(img, src, boxWidth, boxHeight = 0) {
+  img.dataset.thumbOf = src;
+  thumbnailFor(src, boxWidth, boxHeight, img).then(
+    (url) => { if (img.dataset.thumbOf === src) img.src = url; },
+    () => { if (img.dataset.thumbOf === src) img.dispatchEvent(new Event("error")); },
+  );
+}
+
+function thumbnailFor(src, boxWidth, boxHeight, el) {
+  if (!/^https?:/i.test(src) || !(boxWidth > 0)) return Promise.resolve(src);
+  const scale = Math.min(window.devicePixelRatio || 1, 3);
+  const step = (n) => Math.ceil((n * scale) / THUMB_STEP_PX) * THUMB_STEP_PX;
+  const box = { w: step(boxWidth), h: boxHeight > 0 ? step(boxHeight) : 0 };
+  const key = `${box.w}x${box.h} ${src}`;
+  const cached = thumbCache.get(key);
+  if (cached) {
+    thumbCache.delete(key); // most recently used now
+    thumbCache.set(key, cached);
+    return cached;
+  }
+  const promise = new Promise((resolve, reject) => {
+    thumbQueue.push({ src, key, box, el, host: hostnameOf(src), resolve, reject });
+  });
+  thumbCache.set(key, promise);
+  promise.catch(() => { if (thumbCache.get(key) === promise) thumbCache.delete(key); }); // gone: ask again next time
+  while (thumbCache.size > THUMB_CACHE_MAX) {
+    const [oldest] = thumbCache.keys();
+    thumbCache.delete(oldest);
+    const url = thumbBlobUrls.get(oldest);
+    thumbBlobUrls.delete(oldest);
+    // An <img> that already loaded it keeps its picture; one still waiting for it is long off screen.
+    if (url) URL.revokeObjectURL(url);
+  }
+  pumpThumbs();
+  return promise;
+}
+
+function pumpThumbs() {
+  while (thumbActive < THUMB_CONCURRENCY && thumbQueue.length) {
+    const i = nextThumbJob();
+    if (i === -1) return;
+    const [job] = thumbQueue.splice(i, 1);
+    thumbActive += 1;
+    thumbActiveHosts.set(job.host, (thumbActiveHosts.get(job.host) || 0) + 1);
+    runThumbJob(job)
+      .then((url) => {
+        // One dropped from the cache while it was being made (a very long, fast scroll) isn't
+        // remembered, but its <img> still gets it: revoking it here would show a broken card.
+        if (url !== job.src && thumbCache.has(job.key)) thumbBlobUrls.set(job.key, url);
+        job.resolve(url);
+      }, job.reject)
+      .finally(() => {
+        thumbActive -= 1;
+        const n = thumbActiveHosts.get(job.host) - 1;
+        if (n > 0) thumbActiveHosts.set(job.host, n);
+        else thumbActiveHosts.delete(job.host);
+        pumpThumbs();
+      });
+  }
+}
+
+// The waiting image nearest the screen whose host has room (-1: none). Ones not on screen at all
+// (another tab, or a card that left) come after the rest.
+function nextThumbJob() {
+  const viewport = window.innerHeight;
+  let best = -1;
+  let bestDistance = Infinity;
+  for (let i = 0; i < thumbQueue.length; i++) {
+    const job = thumbQueue[i];
+    if ((thumbActiveHosts.get(job.host) || 0) >= THUMB_PER_HOST) continue;
+    let distance = viewport * 100;
+    if (job.el && job.el.isConnected) {
+      const r = job.el.getBoundingClientRect();
+      if (r.width || r.height) distance = r.bottom < 0 ? -r.bottom : r.top > viewport ? r.top - viewport : 0;
+    }
+    if (distance < bestDistance) {
+      best = i;
+      bestDistance = distance;
+      if (distance === 0) break;
+    }
+  }
+  return best;
+}
+
+// Resolves to a blob: URL (a small copy, or the file itself when it's small or can't be shrunk), or
+// to job.src when the fetch didn't work out. Rejects (ImageGoneError) when the host says it's gone.
+async function runThumbJob(job) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), THUMB_TIMEOUT_MS);
+  const net = trackRequest("images", job.src);
+  let blob;
+  try {
+    const response = await fetch(job.src, { signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer" });
+    net.outcome = statusOutcome(response.status);
+    // Some hosts send a 404 *with* a "deleted" image as the body (i.redd.it): never show it.
+    if (!response.ok) throw new ImageGoneError(`HTTP ${response.status}`);
+    if (response.redirected && PLACEHOLDER_URL.test(new URL(response.url).pathname)) {
+      throw new ImageGoneError("Redirected to a placeholder: " + response.url);
+    }
+    if (/^text\/html/i.test(response.headers.get("content-type") || "")) throw new ImageGoneError("Not an image");
+    blob = await response.blob();
+    net.done(net.outcome, blob.size);
+  } catch (e) {
+    net.done(net.outcome || errorOutcome(e, null));
+    if (e instanceof ImageGoneError) throw e;
+    return job.src;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+  return URL.createObjectURL(await shrinkImageBlob(blob, job.box));
+}
+
+async function shrinkImageBlob(blob, box) {
+  const head = new Uint8Array(await blob.slice(0, PROBE_MAX_BYTES).arrayBuffer());
+  const size = parseImageSize(head);
+  if (!size || size === UNSUPPORTED_IMAGE || isVectorOrAnimated(head)) return blob;
+  // A cover box needs the image's height to fill it too, which a wide image only does when wider still.
+  const need = Math.max(box.w, box.h ? (box.h * size.width) / size.height : 0);
+  if (size.width < need * THUMB_MIN_SHRINK) return blob;
+  const width = Math.ceil(need / THUMB_STEP_PX) * THUMB_STEP_PX;
+  const transparent = !(head[0] === 0xff && head[1] === 0xd8); // anything but a JPEG may have see-through parts
+  try {
+    return await shrinkInWorker(blob, width, transparent);
+  } catch (e) {
+    return blob; // the worker couldn't read it: the browser gets the file itself
+  }
+}
+
+// SVG, GIF (usually animated), animated WebP (VP8X flag) and animated PNG (acTL before the image data).
+function isVectorOrAnimated(b) {
+  const ascii = (i, n) => String.fromCharCode(...b.subarray(i, i + n));
+  if (ascii(0, 4) === "GIF8") return true;
+  if (ascii(0, 4) === "RIFF" && ascii(8, 8) === "WEBPVP8X") return Boolean(b[20] & 0x02);
+  if (b[0] === 0x89 && ascii(1, 3) === "PNG") {
+    // Chunks: 4-byte length, 4-byte type, data, 4-byte CRC.
+    for (let i = 8; i + 8 <= b.length; ) {
+      const type = ascii(i + 4, 4);
+      if (type === "acTL") return true;
+      if (type === "IDAT") return false;
+      i += 12 + (((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0);
+    }
+    return false;
+  }
+  return /^\s*</.test(ascii(0, 64)); // SVG / XML
+}
+
+let thumbWorkers = null; // created on first use; [] when workers can't run here
+const thumbWorkerJobs = new Map(); // id -> { resolve, reject, worker }
+let thumbWorkerId = 0;
+
+function shrinkInWorker(blob, width, transparent) {
+  if (!thumbWorkers) {
+    thumbWorkers = [];
+    try {
+      for (let i = 0; i < THUMB_WORKERS; i++) {
+        const worker = new Worker("thumbs.js");
+        worker.onmessage = ({ data }) => {
+          const job = thumbWorkerJobs.get(data.id);
+          thumbWorkerJobs.delete(data.id);
+          if (job) data.blob ? job.resolve(data.blob) : job.reject(new Error(data.error));
+        };
+        // The script didn't load (or crashed): everything it had falls back to the files themselves.
+        worker.onerror = () => {
+          thumbWorkers = thumbWorkers.filter((w) => w !== worker);
+          for (const [id, job] of thumbWorkerJobs) {
+            if (job.worker !== worker) continue;
+            thumbWorkerJobs.delete(id);
+            job.reject(new Error("Thumbnail worker failed"));
+          }
+        };
+        thumbWorkers.push(worker);
+      }
+    } catch (e) {
+      thumbWorkers = [];
+    }
+  }
+  if (!thumbWorkers.length) return Promise.reject(new Error("No thumbnail worker"));
+  const id = ++thumbWorkerId;
+  const worker = thumbWorkers[id % thumbWorkers.length];
+  return new Promise((resolve, reject) => {
+    thumbWorkerJobs.set(id, { resolve, reject, worker });
+    worker.postMessage({ id, blob, width, transparent });
+  });
 }
 
 function imageTitle(bookmark) {
@@ -3450,7 +3769,16 @@ function onImageProbed(src) {
   updateImagesLabel();
 }
 
+let imagesLabelFrame = 0;
 function updateImagesLabel() {
+  if (imagesLabelFrame) return;
+  imagesLabelFrame = requestAnimationFrame(() => {
+    imagesLabelFrame = 0;
+    drawImagesLabel();
+  });
+}
+
+function drawImagesLabel() {
   const failed = imagesMasonryEl.querySelectorAll(".image-frame.is-error").length + hiddenBrokenImages.size;
   const shown = placedImageCards.size + hiddenBrokenImages.size;
   const checking = pendingImageSrcs.size > 0 || fetchQueue.some((item) => item.source === "images") ||
@@ -5017,7 +5345,7 @@ function registerView(def) {
   viewsById.set(id, view);
 }
 
-window.Packrat = Object.freeze({ registerView, parseHtml });
+window.Packrat = Object.freeze({ registerView, parseHtml, loadThumbnail: loadThumbnailInto });
 
 // What a plugin gets to work with. Records are the same objects the rest of
 // the page uses, so plugins must treat them as read-only.

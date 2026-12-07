@@ -1051,9 +1051,14 @@ function setVideoThumbImage(view, image) {
   img.referrerPolicy = "no-referrer";
   img.addEventListener("load", () => {
     if (view.img !== img) return;
-    if (old) dropThumbImage(old);
-    view.loaded = true;
-    paintVideoThumb(view);
+    // Shown once decoded, so a big thumbnail never decodes (and stalls) mid-scroll.
+    const show = () => {
+      if (view.img !== img) return;
+      if (old) dropThumbImage(old);
+      view.loaded = true;
+      paintVideoThumb(view);
+    };
+    img.decode().then(show, show);
   });
   img.addEventListener("error", () => {
     if (view.img !== img) return;
@@ -1138,7 +1143,9 @@ function mountVideos(panel, ctx) {
     for (const r of records) {
       if (!r.isIntersecting) continue;
       videos.imageObserver.unobserve(r.target);
-      r.target.src = r.target.dataset.src;
+      // A copy sized for the thumbnail box (object-fit: cover), not the full image: bookmarks.js.
+      const box = r.target.parentElement;
+      loadThumbnailInto(r.target, r.target.dataset.src, box.clientWidth, box.clientHeight);
     }
   }, { root: ui.scroll, rootMargin: "1000px 0px" });
   new IntersectionObserver((records) => {

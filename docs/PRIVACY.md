@@ -19,7 +19,10 @@ analytics and no tracking.
   Reddit's official embed endpoint (`reddit.com/oembed`) instead of the page.
 - **Preview images and site icons** (and, for image bookmarks, the first few kilobytes of the
   image to read its size) are loaded from the sites that host them, the same way
-  any web page loads an image. In the "Domains" layout, each site's icon comes from
+  any web page loads an image. The images on the cards in Media and Recipes are requested by
+  the extension itself, also without your cookies or a referrer, and large ones are shrunk on
+  your device to the size they're shown at; those copies are kept only in memory while Packrat is
+  open. In the "Domains" layout, each site's icon comes from
   that site itself (the icon its page declares, or its `/favicon.ico`), never from a
   third-party icon service.
 

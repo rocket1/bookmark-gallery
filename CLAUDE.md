@@ -34,6 +34,7 @@ of which can save their files to disk), view-plugin tabs (currently Recipes), an
 - `pages/bookmarks.html` / `.css` / `.js` — the whole UI. No build step, no dependencies.
 - `pages/media.js` — the Media page: its tabs, saving images and videos, and the Videos grid (see "Media").
   `pages/sync.js` — Import & sync. Both are classic scripts after `bookmarks.js` that use its globals.
+  `pages/thumbs.js` — a worker that shrinks card images (see "Card images").
 - `pages/views/` — view plugins (`recipes.js` + `recipes.css`), loaded by `<script>` tags
   after `bookmarks.js`; `views/README.md` documents the plugin API.
 - `package.json` — `npm start` (web-ext against the real `default-release` profile), plus
@@ -98,6 +99,24 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `BOT_CHECK_TITLE` (Cloudflare "Just a moment…", "Access denied", …) is recorded as an
   error, never as the bookmark's preview; `loadStorage()` purges such titles cached by older
   versions. Don't spoof user agents or solve challenges — use a site's official endpoint.
+  Only pages are read (`PAGE_CONTENT_TYPE`: `text/*`, HTML, XML). Anything else (a photo, video, PDF…) gets
+  `fileRecord()` from its address and content type (`fileType`, e.g. "image/jpeg"; `imageSrcFor` shows an image
+  file without an image extension as itself) and its body is never downloaded: a photo bookmark used to be
+  downloaded whole and parsed as HTML on the page's thread (2 MB of JPEG: up to 400 ms), so every view stuttered
+  while "Check remaining" or the list went through image bookmarks.
+- **Card images** (Images, Videos, Recipes; `loadThumbnailInto(img, src, boxWidth, boxHeight)`, plugins
+  `Packrat.loadThumbnail`): never set a card `<img>`'s `src` to the image itself. A 12-megapixel photo in a 300px
+  card is decoded in full, and again whenever the browser drops it from its decoded-image store: scrolling a wall
+  of them stalled 200–500 ms a frame even once everything had loaded. `thumbnailFor()` fetches the image
+  (`runThumbJob`, counted as "images" in Network use, no cookies or referrer) through its own queue
+  (`THUMB_CONCURRENCY`, `THUMB_PER_HOST`), nearest the screen first (`nextThumbJob`), and when it's at least
+  `THUMB_MIN_SHRINK` × wider than needed (`parseImageSize` on its head; a cover box needs `boxHeight × aspect`)
+  has a worker (`thumbs.js`, `createImageBitmap` with `resizeWidth`, then JPEG, or WebP for anything that may be
+  see-through) make a copy at that width, rounded up to `THUMB_STEP_PX` × devicePixelRatio. The `<img>` gets a
+  `blob:` URL (`thumbCache`, LRU, revoked past `THUMB_CACHE_MAX`). Kept as they are: small images, GIFs, animated
+  WebP/PNG, SVG, formats it can't parse. A refused fetch or timeout gives the `<img>` the original address (some
+  hosts serve an `<img>` but not a fetch); an HTTP error / placeholder redirect / HTML fires the `<img>`'s
+  `error` event, so each view's own failure handling runs. The slideshow and the details card show the original.
 - **Virtual list**: mixed row heights — bookmarks `ROW_HEIGHT`, domain/folder headers `HEADER_HEIGHT`, both set
   per text size by `applyFontSize()` from `FONT_SIZES` (must match `--row-height` / `--header-height` in each
   `:root[data-font-size]` CSS block).
@@ -155,7 +174,16 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   a day). Probes have their own queue (`PROBE_CONCURRENCY`, `PROBE_PER_HOST`) that only
   runs on the Images tab. Layout is JS masonry: fixed `.images-column`s, each card goes
   into the shortest one and never moves; `IMAGE_GAP_PX` / `IMAGE_CAPTION_PX` must match
-  the CSS. Frames show a spinner until the `<img>` loads. Any failure (page fetch, probe, `<img>` load, a
+  the CSS. Cards are built once (`imageCards`, url → the slideshow's entry object, so `imageOrder` and
+  `openLightbox` keep working) and `renderImagesTab()` only updates the wall: gone bookmarks (or a changed
+  image address) leave, new ones are placed. Only another column count or ticking Hide broken lays it out
+  again (`layOutImageColumns`), moving the same elements; a width change just re-measures heights
+  (`remeasureImageColumns`). Rebuilding every card on each visit and bookmark change made the wall blink.
+  Images start loading `startImageLoad` (an IntersectionObserver on `#images-scroll`, 1500px ahead; not
+  `loading="lazy"`, which waits until the edge in Firefox), as a copy for the column width (see "Card images"),
+  and show once `decode()`d. Frames show a
+  spinner (fading in after 0.4 s, so quick loads never flash one) until then. The count label redraws at
+  most once a frame (`updateImagesLabel` → `drawImagesLabel`). Any failure (page fetch, probe, `<img>` load, a
   placeholder swap) becomes a 4:3 broken-image card (`IMAGE_FAILED_SHAPE`, `showImageFailure`) showing a code from
   `imageFailureCode()`: the HTTP status, or Timeout / Network error / Removed / Not an image / Can't load, with a
   plain reason. `<img>` errors carry no status, so `diagnoseImage()` asks the host with a tracked header fetch.
@@ -264,10 +292,11 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
 - **Videos** (Media › Videos, in `pages/media.js`, a view registered there with `placement: "media"` so it keeps
   the view machinery; styles in bookmarks.css): card grid of anything tagged "video"/"videos" (`ctx.hasTag`, so
   added and removed tags count, like Recipes) plus video-file URLs; fetches
-  only the shown cards' pages (for og:image); cards are real `<a target=_blank>` links. One card per bookmark
+  only the shown cards' pages (for og:image); cards are real `<a target=_blank>` links. Titles always take
+  two lines (`min-height`), so a check that finds a longer title doesn't grow its row. One card per bookmark
   (`videos.cards`, `videoCardFor`), updated in place when its entry changes (a check starting or finishing):
   rebuilding it restarted the thumbnail's fade-in, so every re-check blinked a loaded card. A new thumbnail
-  address keeps the old image until the new one loads; a loaded card never shimmers again.
+  address keeps the old image until the new one loads (and is `decode()`d); a loaded card never shimmers again.
   "Hide broken" (in its ⚙, `ctx.getPref("hideBroken")`): broken = page check failed (filtered out) or thumbnail
   failed to load (`videos.failedThumbs`, by image address; `.is-broken`, hidden by CSS so the grid isn't rebuilt).
   `syncChildren` (here and in Recipes) removes leaving cards before ordering the rest; walking past them moved
@@ -284,7 +313,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   those videos are left out (`videos.helperFailed`) and the status line says why. A helper without yt-dlp: the
   status line says to install it. Nobody who has never run the helper sees any of this, and the Videos tab only
   probes for the helper once it has run here (`helperSeen`). The page check never reads a video/audio file's body
-  (`mediaFileRecord`): it used to download the whole file and time out, so the card showed as broken.
+  (`fileRecord`, see "Site quirks"): it used to download the whole file and time out, so the card showed as broken.
 - **Insights extras** (`renderInsightsExtras`, called from `renderInsights`): KPI tiles,
   timeline (per year, or per month if < 2 years span), dead links by year (`isLikelyDead`
   share, years with ≥ 5 checked), failure reasons (`failureReason`), biggest folders (direct
@@ -341,7 +370,7 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   own fetches go through `trackRequest(kind, url)` → `done(outcome, bytes)` (page checks in
   `fetchOpenGraphData` read the body as an `arrayBuffer` to measure it; image probes count streamed bytes) or
   `trackedFetch(kind, …)` (helper, `sync.js`; sizes the body from a clone). **New `fetch()` calls must use one
-  of them.** Images the browser loads (`<img>`, `new Image()`) come from a `PerformanceObserver` on "resource"
+  of them.** Card images are Packrat's own fetches ("Card images"). Images the browser loads (`<img>`, `new Image()`) come from a `PerformanceObserver` on "resource"
   entries (`observeImageLoads`, started after `loadStorage` so saved counts aren't overwritten): counted and
   timed, but sizes are 0 without `Timing-Allow-Origin` and failed loads make no entry, so they're left out of
   the outcome chart and the failure rate. Saves are throttled (`scheduleNetSave`, 5 s, flushed on `pagehide`)
@@ -370,12 +399,15 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   (`@graph`, `mainEntity`, array `@type`) or microdata, reduces everything to plain text
   (`plainText` via `Packrat.parseHtml`), keeps only http(s) image URLs, and returns null without
   ingredients or steps. Matches `ctx.data(b)` or the tag "recipes"/"recipe" (`ctx.hasTag`: automatic or added, so a
-  cooking video the person or AI tagged shows up, and removing the tag takes a false match out). Cards are cached per
-  record (`entryCache`) so throttled re-renders reuse elements; `syncChildren()` only moves cards
+  cooking video the person or AI tagged shows up, and removing the tag takes a false match out). Entries are cached per
+  record (`entryCache`), and there's one card per bookmark (`state.cards`, `cardFor` / `updateCard`) updated in place
+  when its entry changes, keeping its image box (`entry.media`) and keyboard focus; the title and description always
+  take their two lines, so a card never changes height when its page is read. `syncChildren()` only moves cards
   whose position changed (never `replaceChildren` the grid — re-inserting hundreds of cards
   stuttered the scroll); infinite scroll in `PAGE_SIZE` pages (`showMoreIfNearEnd` keeps filling
   tall windows). Card images start via `imageObserver` ~1200px ahead (not `loading="lazy"`,
-  which pops in late in Firefox) and appear after `img.decode()`. The detail sheet is an
+  which pops in late in Firefox) as a copy for the image box (`Packrat.loadThumbnail`; the sheet loads the
+  original) and appear after `img.decode()`. The detail sheet is an
   in-panel overlay (Esc / backdrop closes). A card with recipe data opens that sheet; one without opens the
   bookmark's details card (`ctx.openDetails`). Cards show only site, title, description and their foot (rating,
   servings and tags are in the sheet). Only the foot (`ctx.addressLink` in blue + `ctx.copyButton`) opens

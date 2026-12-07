@@ -294,7 +294,13 @@
     if (!pending) return;
     deferredImages.delete(box);
     if (imageObserver) imageObserver.unobserve(box);
-    pending.img.src = pending.src;
+    // A card gets a copy sized for its image box (object-fit: cover), not the full photo; the sheet
+    // (not laid out yet when it starts) loads the photo itself.
+    if (box.clientWidth && Packrat.loadThumbnail) {
+      Packrat.loadThumbnail(pending.img, pending.src, box.clientWidth, box.clientHeight);
+    } else {
+      pending.img.src = pending.src;
+    }
   }
 
   function media(className, entry, { eager = false } = {}) {
@@ -338,7 +344,8 @@
     query: "",
     type: "all",           // "all" | "course:<x>" | "cuisine:<x>" | "time:<max minutes>"
     sort: "default",
-    entryCache: new Map(), // url -> entry, reused while its record is unchanged (keeps cards and loaded images)
+    entryCache: new Map(), // url -> entry, reused while its record is unchanged (keeps loaded images)
+    cards: new Map(),      // url -> { card, its parts, entry }: one card per bookmark (cardFor)
     lastFocus: null,
   };
   const ui = {};
@@ -362,8 +369,7 @@
       image: (recipe && recipe.image) || (ok && ok.ogImage) || "",
       site: (ok && ok.ogSiteName) || ctx.hostname(bookmark.url).replace(/^www\./, ""),
       description: (recipe && recipe.description) || (ok && ok.ogDescription) || "",
-      card: null,
-      // A card is rebuilt when its fetch finishes; keep the already-loaded image
+      // The card is updated when its fetch finishes; keep the already-loaded image
       // so it doesn't fade in all over again.
       media: cached && cached.image === ((recipe && recipe.image) || (ok && ok.ogImage) || "") ? cached.media : null,
     };
@@ -451,6 +457,7 @@
     state.entries = bookmarks.map((b) => entryFor(b, ctx));
     const urls = new Set(bookmarks.map((b) => b.url));
     for (const url of state.entryCache.keys()) if (!urls.has(url)) state.entryCache.delete(url);
+    for (const url of state.cards.keys()) if (!urls.has(url)) state.cards.delete(url);
     // Fetch unchecked recipes, and re-read ones checked before this view existed.
     bookmarks.forEach(ctx.ensureData);
     renderTypeOptions();
@@ -547,7 +554,7 @@
 
   function drawGrid() {
     const shown = state.visible.slice(0, state.shown);
-    syncChildren(ui.grid, shown.map((entry) => entry.card || (entry.card = buildCard(entry))));
+    syncChildren(ui.grid, shown.map(cardFor));
 
     const total = state.entries.length;
     const full = state.entries.filter((e) => e.recipe).length;
@@ -568,32 +575,75 @@
     }
   }
 
+  // One card per bookmark, updated in place when its entry changes (its page check starting or
+  // finishing). Rebuilding it swapped the element under the pointer, dropped keyboard focus, and could
+  // change the row's height mid-scroll.
+  function cardFor(entry) {
+    const url = entry.bookmark.url;
+    let view = state.cards.get(url);
+    if (!view) {
+      view = buildCard(entry);
+      state.cards.set(url, view);
+    }
+    if (view.entry !== entry) updateCard(view, entry);
+    return view.card;
+  }
+
   function buildCard(entry) {
-    const { bookmark, recipe } = entry;
+    const { bookmark } = entry;
     const card = el("article", "recipe-card");
     card.tabIndex = 0;
     // Same shared-clock phase as the app's other loading pulses (1.3s shimmer).
     card.style.setProperty("--shimmer-delay", -(performance.now() % 1300) + "ms");
     card.dataset.url = bookmark.url;
-    if (!recipe) card.classList.add("is-basic");
 
-    const top = entry.media || (entry.media = media("recipe-card-media", entry));
-    top.querySelectorAll(".recipe-time-badge").forEach((n) => n.remove()); // from a previous card
-    if (recipe && recipe.totalMin) top.appendChild(el("span", "recipe-time-badge", `⏱ ${formatMinutes(recipe.totalMin)}`));
-
-    const body = el("div", "recipe-card-body");
-    body.appendChild(el("div", "recipe-card-site", entry.site));
-    body.appendChild(el("h3", "recipe-card-title", entry.title));
     // Just site, title, description and address: the details (rating, servings, tags) are in the sheet.
-    if (entry.description) body.appendChild(el("p", "recipe-card-desc", entry.description));
-
+    // The title and description always take their two lines (CSS), so the card never changes height.
+    const body = el("div", "recipe-card-body");
+    const site = el("div", "recipe-card-site");
+    const title = el("h3", "recipe-card-title");
+    const desc = el("p", "recipe-card-desc");
     // The shortened address opens the original page; the card itself opens the sheet or details.
     const address = el("div", "recipe-card-address");
     address.append(state.ctx.addressLink(bookmark, "recipe-card-url"), state.ctx.copyButton(bookmark));
-    body.appendChild(address);
+    body.append(site, title, desc, address);
+    card.appendChild(body);
+    return { card, site, title, desc, top: null, badge: null, entry: null };
+  }
 
-    card.append(top, body);
-    return card;
+  const setText = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+
+  function updateCard(view, entry) {
+    view.entry = entry;
+    const { recipe } = entry;
+    view.card.classList.toggle("is-basic", !recipe);
+    setText(view.site, entry.site);
+    setText(view.title, entry.title);
+    setText(view.desc, entry.description);
+
+    // The image area: the same element (and loaded image) while the image address is the same.
+    const top = entry.media || (entry.media = media("recipe-card-media", entry));
+    if (view.top !== top) {
+      if (view.top) {
+        if (imageObserver) imageObserver.unobserve(view.top);
+        view.top.replaceWith(top);
+      } else {
+        view.card.prepend(top);
+      }
+      view.top = top;
+      view.badge = top.querySelector(".recipe-time-badge");
+    }
+    const time = recipe && recipe.totalMin ? `⏱ ${formatMinutes(recipe.totalMin)}` : "";
+    if (!time && view.badge) {
+      view.badge.remove();
+      view.badge = null;
+    } else if (time && !view.badge) {
+      view.badge = top.appendChild(el("span", "recipe-time-badge", time));
+    } else if (time) {
+      setText(view.badge, time);
+    }
   }
 
   function openEntry(card) {
