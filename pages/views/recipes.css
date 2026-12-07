@@ -29,10 +29,15 @@
 }
 
 .recipes-select {
-  padding: 8px 10px;
+  appearance: none; /* the app's chevron (--chevron, in bookmarks.css), not the browser's arrow */
+  padding: 8px calc(var(--chevron-inset) + 18px) 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image: var(--chevron);
+  background-size: var(--chevron-size);
+  background-position: right calc(var(--chevron-inset) + 5px) center, right var(--chevron-inset) center;
+  background-repeat: no-repeat;
   color: var(--text);
   font-size: calc(13px * var(--font-scale));
 }

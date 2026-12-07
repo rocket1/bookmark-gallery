@@ -458,6 +458,11 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `--menu-hint` are mixed from each theme's own `--text` / `--surface` / `--text-muted`, with ratios
   checked against every palette; light themes override the mixes. Use them for anything that pops over
   the page, and re-check if you change a palette.
+  **Dropdown chevrons**: every select has `appearance: none` and draws `--chevron` (two gradient strokes in
+  `currentColor`, so each theme colors it), `--chevron-inset` from its right edge; select-like buttons (tag
+  filter, the header menu) draw it with an empty `.views-caret` span. The browsers' own arrows differed in size
+  and sat against the edge. A new select joins the list at the end of bookmarks.css (or sets the same
+  properties itself, like `.recipes-select`), and its own rule uses `background-color`, not `background`.
 - **Import & sync** (`pages/sync.js`, classic script after `bookmarks.js` using its globals; panel
   `#panel-sync`, menu entry `tab-btn-sync`, tab id `sync`): everything lands as real bookmarks in
   Other Bookmarks › `Packrat` › Reddit/Instagram/Facebook saved (`addImportedBookmarks`: skips URLs
