@@ -475,7 +475,10 @@ folder (needs Node; quit normal Firefox first since it uses the real profile), o
   `ROW_ICONS` outlines) show on row hover or keyboard focus — `:focus-visible` / `:has(:focus-visible)`, not
   `:focus-within`, since closing the card refocuses the row and they'd stick after a mouse click — always on touch
   screens, keeping their space while hidden so titles don't re-wrap. Re-fetch icons are always green (`--refresh`, each
-  theme's `--success`) and remove icons always red (`--error`), everywhere. A fetch completing
+  theme's `--success`) and remove icons always red (`--error`), everywhere. The row's remove (`removeFromList`) fades
+  the row out at once (`.is-removing`, 0.2 s) while the removal runs; `removingRowIds` keeps a rebuilt row faded until
+  the reload after the job takes it away, and a removal that didn't happen (`removeBookmarks` resolves to the count
+  removed) brings it back. A fetch completing
   for the shown bookmark re-renders the card. Its re-fetch and remove icons (`#bm-card-tools`, made with
   `rowActionButton`, left of × in the pinned `.bm-card-top`, round on the same scrim so they read over the image) work like the row's; re-fetch spins (`.is-busy`) while queued or loading. No "Open site" button: the Address fact is the same `addressLink` + `copyAddressButton` (one line: a flex row, the link cut with … if needed, the icon right after it, never wrapped) (a tick for 1.5 s). The title is clamped to 3 lines in CSS; if it doesn't fit it drops to one smaller size (`.is-long`, 17px vs 20px, never smaller), and only a title still cut off then gets a full-text tooltip. "Analyze with AI" sits
   beside the "AI analysis" heading, so that section shows whenever the button or a result does.

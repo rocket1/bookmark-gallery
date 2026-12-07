@@ -940,6 +940,14 @@ body {
   outline-offset: -2px;
 }
 
+/* Fading out while its bookmark is removed with the row's trash icon (removeFromList). Only the fade out
+   is animated: a row built already removing, or brought back, just appears. */
+.row.is-removing {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease-out;
+}
+
 .row-header {
   height: var(--header-height);
   cursor: pointer;

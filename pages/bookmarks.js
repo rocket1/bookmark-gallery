@@ -1760,9 +1760,25 @@ function buildFolderRow(item, index) {
   return row;
 }
 
+// Rows whose bookmark is being removed with their trash icon. They fade out at once (.is-removing) and
+// stay faded until the reload after the removal takes them away; kept by id, so a row rebuilt meanwhile
+// (a check finishing, a scroll) comes back faded.
+const removingRowIds = new Set();
+
+async function removeFromList(bookmark, row) {
+  if (currentJob) return jobBusyMessage();
+  removingRowIds.add(bookmark.id);
+  row.classList.add("is-removing");
+  if (await removeBookmarks([bookmark], "Removed from list")) return;
+  // Not removed (cancelled, or the browser refused): show the row again.
+  removingRowIds.delete(bookmark.id);
+  const entry = renderedRows.get(bookmark.id);
+  if (entry) entry.el.classList.remove("is-removing");
+}
+
 function buildRowElement(bookmark, index) {
   const row = document.createElement("div");
-  row.className = "row";
+  row.className = removingRowIds.has(bookmark.id) ? "row is-removing" : "row";
   row.style.top = rowOffsets[index] + "px";
   row.style.setProperty("--shimmer-delay", shimmerDelay());
   row.dataset.url = bookmark.url;
@@ -1880,7 +1896,7 @@ function buildRowElement(bookmark, index) {
   actions.className = "row-actions";
   actions.append(
     rowActionButton("refresh", "Re-fetch this preview", () => enqueueFetch(bookmark, true)),
-    rowActionButton("remove", "Remove this bookmark (can be undone)", () => removeBookmarks([bookmark], "Removed from list")),
+    rowActionButton("remove", "Remove this bookmark (can be undone)", () => removeFromList(bookmark, row)),
   );
   statusWrap.append(actions);
 
@@ -4272,6 +4288,8 @@ function tuneChunkSize(size, rate, best) {
  * deletes a whole folder in one call. So bookmarks are moved into a
  * staging folder that is deleted every STAGING_FLUSH moves (~270/s
  * measured in the 3,600 case — about 35× faster).
+ *
+ * Resolves to how many were removed (falsy when none were).
  */
 async function removeBookmarks(bookmarks, reason) {
   if (currentJob) return jobBusyMessage();
@@ -4379,6 +4397,7 @@ async function removeBookmarks(bookmarks, reason) {
     ? `Cancelled — removed ${removed.length.toLocaleString()} of ${job.total.toLocaleString()} bookmarks.`
     : `Removed ${plural(removed.length, "bookmark")}.`;
   showToast(message, () => restoreFromTrash(batch.id));
+  return removed.length;
 }
 
 /**
