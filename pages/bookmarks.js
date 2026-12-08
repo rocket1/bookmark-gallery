@@ -1463,12 +1463,11 @@ function buildFolderDisplayList() {
 }
 
 function rebuildDisplayList({ keepScroll = false } = {}) {
-  // The reload after a row's trash icon removed its bookmark: note where the rows are now, so they
-  // can slide from there into their new places instead of jumping to close the gap.
-  const closing = closingGap && !allBookmarks.some((b) => b.id === closingGap.id) ? rowScreenTops() : null;
-  if (closing) {
-    closingGap.keys.forEach((key) => removingRowKeys.delete(key));
-    closingGap = null;
+  // The reload after a row's trash icon removed its bookmark: its faded rows are gone now, so forget them
+  // (a header's key would otherwise fade that site's header if it came back, e.g. with Undo).
+  if (fadedRemoval && !allBookmarks.some((b) => b.id === fadedRemoval.id)) {
+    fadedRemoval.keys.forEach((key) => removingRowKeys.delete(key));
+    fadedRemoval = null;
   }
   updateExpandToggle();
   if (viewMode === "folders") {
@@ -1488,31 +1487,6 @@ function rebuildDisplayList({ keepScroll = false } = {}) {
   if (!keepScroll) scrollContainer.scrollTop = 0;
   renderScrollArea();
   renderVisibleRows();
-  if (closing) slideRowsFrom(closing);
-}
-
-// Where each rendered row is on screen (px from the top of the list's viewport), by its data-key:
-// "b" + bookmark id, "h" + domain, "f" + folder id.
-function rowScreenTops() {
-  const scrollTop = scrollContainer.scrollTop;
-  return new Map([...visibleRowsEl.children].map((el) => [el.dataset.key, parseFloat(el.style.top) - scrollTop]));
-}
-
-// Slides every row that moved from where it was in `before` (rowScreenTops) to where it is now. Rows
-// are rebuilt by the reload, so this goes by key, not element; a row that wasn't rendered before
-// (it was off screen) just appears in place.
-const ROW_SLIDE_MS = 200;
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-function slideRowsFrom(before) {
-  if (reducedMotion.matches) return;
-  const scrollTop = scrollContainer.scrollTop;
-  for (const el of visibleRowsEl.children) {
-    const was = before.get(el.dataset.key);
-    const delta = was === undefined ? 0 : was - (parseFloat(el.style.top) - scrollTop);
-    if (Math.abs(delta) < 1) continue;
-    el.animate([{ transform: `translateY(${delta}px)` }, { transform: "none" }],
-      { duration: ROW_SLIDE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" });
-  }
 }
 
 /* ============================================================
@@ -1596,9 +1570,7 @@ function renderVisibleRows() {
       if (removingRowKeys.has(el.dataset.key)) el.classList.add("is-removing"); // headers are rebuilt every time
       fragment.appendChild(el);
     } else if (item.type === "folder") {
-      const el = buildFolderRow(item, i);
-      el.dataset.key = "f" + item.folder.id;
-      fragment.appendChild(el);
+      fragment.appendChild(buildFolderRow(item, i));
     } else {
       const { bookmark } = item;
       const record = readCache(bookmark.url);
@@ -1799,12 +1771,12 @@ function buildFolderRow(item, index) {
   return row;
 }
 
-// Rows being removed with a row's trash icon, by data-key (see rowScreenTops): the bookmark's row, and in
-// Domains its site's header if it was the last bookmark there. They fade out at once (.is-removing) and
-// stay faded until the reload after the removal takes them away, when the rows below slide up into the
-// gap. Kept by key, so a row rebuilt meanwhile (a check finishing, a scroll) comes back faded.
+// Rows being removed with a row's trash icon, by data-key ("b" + bookmark id, "h" + domain): the bookmark's
+// row, and in Domains its site's header if it was the last bookmark there. They fade out at once
+// (.is-removing) and stay faded until the reload after the removal takes them away. Kept by key, so a row
+// rebuilt meanwhile (a check finishing, a scroll) comes back faded.
 const removingRowKeys = new Set();
-let closingGap = null; // { id, keys } of that removal, once done: the reload slides the rows up (rebuildDisplayList)
+let fadedRemoval = null; // { id, keys } of that removal, once done: cleared by the reload (rebuildDisplayList)
 
 async function removeFromList(bookmark) {
   if (currentJob) return jobBusyMessage();
@@ -1812,7 +1784,7 @@ async function removeFromList(bookmark) {
   const keys = ["b" + bookmark.id, ...(header ? ["h" + header.domain] : [])];
   setRowsRemoving(keys, true);
   if (await removeBookmarks([bookmark], "Removed from list")) {
-    closingGap = { id: bookmark.id, keys };
+    fadedRemoval = { id: bookmark.id, keys };
     return;
   }
   setRowsRemoving(keys, false); // not removed (cancelled, or the browser refused): show them again
